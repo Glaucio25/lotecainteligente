@@ -28,3 +28,8 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+- Read public dashboard/history through the publishable client; run fixed-source ingestion only through the rate-limited refresh function so initial rendering never waits on providers.
+- Bound ingestion to six outbound requests and calculate three games concurrently; try league-specific histories before fallbacks to avoid empty all-league schedules.
+- Keep visitor tickets in browser storage rather than exposing privileged device-ID CRUD; hydrate storage after mount to preserve SSR and privacy.
+- Format match/update timestamps explicitly in America/Sao_Paulo to keep SSR and browser displays identical.

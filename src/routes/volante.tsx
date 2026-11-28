@@ -1,11 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useSuspenseQuery } from "@tanstack/react-query";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { dashboardQuery } from "./index";
 import { generateTicket, ticketCost, validateTicket, type Outcome, type Strategy } from "@/lib/loteca/model";
-import { listTickets, saveTicket } from "@/lib/loteca/api.functions";
-import { getDeviceId } from "@/lib/loteca/device";
+import { listTickets, saveTicket, type SavedTicket } from "@/lib/loteca/tickets";
 import { fmtMoney, fmtTime } from "@/lib/loteca/format";
 import { Button } from "@/components/ui/button";
 
@@ -16,6 +15,8 @@ export const Route = createFileRoute("/volante")({
       { name: "description", content: "Monte seu volante da Loteca com simples, duplos e triplos a partir das probabilidades estatísticas." },
       { property: "og:title", content: "Gerador de volante da Loteca" },
       { property: "og:description", content: "Estratégias conservadora, equilibrada e arriscada com custo calculado." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
   loader: ({ context }) => context.queryClient.ensureQueryData(dashboardQuery),
@@ -31,9 +32,12 @@ function Volante() {
   const [triples, setTriples] = useState(0);
   const [seed, setSeed] = useState(1);
   const [manual, setManual] = useState<Record<number, Outcome[]> | null>(null);
-  const [deviceId, setDeviceId] = useState<string | null>(null);
-  if (typeof window !== "undefined" && !deviceId) queueMicrotask(() => setDeviceId(getDeviceId()));
-  const tickets = useQuery({ queryKey: ["tickets", deviceId], queryFn: () => listTickets({ data: { deviceId: deviceId! } }), enabled: !!deviceId });
+  const [tickets, setTickets] = useState<SavedTicket[]>([]);
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    try { setTickets(listTickets()); setReady(true); }
+    catch { toast.error("O navegador não permitiu acessar os volantes salvos."); }
+  }, []);
 
   const probs = data.games.map((g) => g.prediction ? { seq: g.seq, p1: g.prediction.p1, px: g.prediction.px, p2: g.prediction.p2 } : { seq: g.seq, p1: 40, px: 30, p2: 30 });
   const err = validateTicket(doubles, triples);
@@ -50,11 +54,11 @@ function Volante() {
     setManual(base);
   };
   const save = async () => {
-    if (!deviceId || !data.contest || curErr) return;
+    if (!ready || !data.contest || curErr) return;
     try {
-      await saveTicket({ data: { deviceId, contest: data.contest.number, strategy: manual ? "manual" : strategy, picks: picks.map(({ seq, outcomes }) => ({ seq, outcomes })), doubles: d, triples: t, combinations: cost.combinations, cost: cost.cost } });
+      saveTicket({ contest: data.contest.number, strategy: manual ? "manual" : strategy, picks: picks.map(({ seq, outcomes }) => ({ seq, outcomes })) });
       toast.success("Volante salvo neste dispositivo");
-      tickets.refetch();
+      setTickets(listTickets());
     } catch (e) { toast.error((e as Error).message); }
   };
 
@@ -67,7 +71,8 @@ function Volante() {
       <div className="mt-6 grid gap-6 lg:grid-cols-[1fr_320px]">
         <div className="overflow-hidden rounded-lg border border-border">
           {data.games.map((g, i) => {
-            const p = picks[i]!;
+            const p = picks[i];
+            if (!p) return null;
             return (
               <div key={g.seq} className="flex items-center gap-3 border-b border-border bg-card px-3 py-2 last:border-0">
                 <span className="w-6 font-mono text-xs text-muted-foreground">{String(g.seq).padStart(2, "0")}</span>
@@ -79,10 +84,10 @@ function Volante() {
                   const on = p.outcomes.includes(o);
                   const pct = g.prediction ? (o === "1" ? g.prediction.p1 : o === "X" ? g.prediction.px : g.prediction.p2) : null;
                   return (
-                    <button key={o} onClick={() => toggle(g.seq, o)} aria-pressed={on}
-                      className={`h-10 w-12 rounded border font-mono text-sm font-bold transition-colors ${on ? "border-primary bg-primary text-primary-foreground" : "border-border bg-secondary text-muted-foreground hover:text-foreground"}`}>
+                    <Button key={o} onClick={() => toggle(g.seq, o)} aria-pressed={on} aria-label={`Jogo ${g.seq}, ${o === "1" ? "mandante" : o === "X" ? "empate" : "visitante"}`} variant={on ? "default" : "secondary"}
+                      className="flex h-10 w-12 shrink-0 flex-col gap-0 border border-border px-0 font-mono text-sm font-bold">
                       {o}{pct != null && <span className="block text-[10px] font-normal leading-none">{pct}%</span>}
-                    </button>
+                    </Button>
                   );
                 })}
               </div>
@@ -94,7 +99,7 @@ function Volante() {
             <h2 className="mb-2 font-display text-xl uppercase">Estratégia</h2>
             <div className="grid grid-cols-3 gap-1">
               {(["conservadora", "equilibrada", "arriscada"] as Strategy[]).map((s) => (
-                <Button key={s} size="sm" variant={strategy === s && !manual ? "default" : "secondary"} onClick={() => { setStrategy(s); setManual(null); }} className="capitalize">{s}</Button>
+                <Button key={s} size="sm" variant={strategy === s && !manual ? "default" : "secondary"} onClick={() => { setStrategy(s); setManual(null); }} className="px-1 capitalize">{s}</Button>
               ))}
             </div>
             <label className="mt-4 block text-sm">Duplos: <b>{doubles}</b>
@@ -110,17 +115,17 @@ function Volante() {
             <div className="flex justify-between text-lg"><span>Custo</span><b className="text-primary">{fmtMoney(cost.cost)}</b></div>
             {gen && !manual && <p className="mt-2 text-xs text-muted-foreground">Acertos esperados: {gen.expectedHits.toFixed(1)} de 14</p>}
             {curErr && <p className="mt-2 text-xs text-away">{curErr}</p>}
-            <Button className="mt-3 w-full" onClick={save} disabled={!!curErr || !deviceId}>Salvar volante</Button>
+            <Button className="mt-3 w-full" onClick={save} disabled={!!curErr || !ready}>Salvar volante</Button>
             <p className="mt-2 text-xs text-muted-foreground">A aposta deve ser feita em lotérica ou no site oficial da Caixa.</p>
           </div>
-          {!!tickets.data?.length && (
+          {!!tickets.length && (
             <div className="rounded-lg border border-border bg-card p-4 text-sm">
               <h2 className="mb-2 font-display text-xl uppercase">Meus volantes</h2>
               <ul className="space-y-2">
-                {tickets.data.map((tk) => (
+                {tickets.map((tk) => (
                   <li key={tk.id} className="border-b border-border pb-2 last:border-0">
                     <div className="flex justify-between text-xs text-muted-foreground"><span>#{tk.contest} · {tk.strategy}</span><span>{fmtTime(tk.created_at)}</span></div>
-                    <p className="font-mono text-xs">{(tk.picks as { outcomes: string[] }[]).map((p) => p.outcomes.join("")).join(" ")}</p>
+                    <p className="break-words font-mono text-xs">{tk.picks.map((p) => p.outcomes.join("")).join(" ")}</p>
                   </li>
                 ))}
               </ul>

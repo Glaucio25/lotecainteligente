@@ -12,6 +12,8 @@ export const Route = createFileRoute("/historico")({
       { name: "description", content: "Resultados oficiais dos concursos anteriores da Loteca e taxa de acerto dos prognósticos." },
       { property: "og:title", content: "Histórico da Loteca e precisão dos prognósticos" },
       { property: "og:description", content: "Compare os prognósticos com os resultados oficiais da Caixa." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
   loader: ({ context }) => context.queryClient.ensureQueryData(historyQuery),

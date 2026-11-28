@@ -1,15 +1,19 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { queryOptions, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { getDashboard, refreshDashboard } from "@/lib/loteca/api.functions";
 import { GameCard } from "@/components/loteca/GameCard";
 import { fmtDate, fmtMoney, fmtTime } from "@/lib/loteca/format";
 import { Button } from "@/components/ui/button";
+import { useServerFn } from "@tanstack/react-start";
+import { toast } from "sonner";
+import { RefreshCw } from "lucide-react";
 
 export const dashboardQuery = queryOptions({
   queryKey: ["dashboard"],
   queryFn: () => getDashboard(),
-  refetchInterval: (q) => (q.state.data?.games.some((g) => g.state === "in") ? 60_000 : 300_000),
+  staleTime: 30_000,
+  refetchInterval: (q) => (q.state.data?.games.some((g) => !g.prediction && g.state === "pre") ? 15_000 : q.state.data?.games.some((g) => g.state === "in") ? 60_000 : 300_000),
 });
 
 export const Route = createFileRoute("/")({
@@ -19,6 +23,8 @@ export const Route = createFileRoute("/")({
       { name: "description", content: "Os 14 jogos do próximo concurso da Loteca com placares ao vivo e prognósticos estatísticos gratuitos." },
       { property: "og:title", content: "Loteca Inteligente – ao vivo + prognósticos" },
       { property: "og:description", content: "Acompanhe os 14 jogos da Loteca ao vivo e veja as probabilidades de cada confronto." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
   loader: ({ context }) => context.queryClient.ensureQueryData(dashboardQuery),
@@ -29,11 +35,26 @@ function Index() {
   const { data } = useSuspenseQuery(dashboardQuery);
   const qc = useQueryClient();
   const [busy, setBusy] = useState(false);
+  const refreshFn = useServerFn(refreshDashboard);
+  useEffect(() => {
+    let active = true;
+    const update = async () => {
+      try {
+        const result = await refreshFn();
+        if (active) qc.setQueryData(["dashboard"], result);
+      } catch { /* cached data remains available */ }
+    };
+    void update();
+    const timer = setInterval(() => { void update(); }, 60_000);
+    return () => { active = false; clearInterval(timer); };
+  }, [qc, refreshFn]);
   const c = data.contest;
   const live = data.games.filter((g) => g.state === "in").length;
   const refresh = async () => {
     setBusy(true);
-    try { qc.setQueryData(["dashboard"], await refreshDashboard()); } finally { setBusy(false); }
+    try { qc.setQueryData(["dashboard"], await refreshFn()); }
+    catch { toast.error("Não foi possível atualizar agora. Tente novamente em instantes."); }
+    finally { setBusy(false); }
   };
   return (
     <div className="mx-auto max-w-6xl px-4 py-8">
@@ -55,9 +76,10 @@ function Index() {
         <aside className="rounded-lg border border-border bg-card p-4 text-sm">
           <div className="flex items-center justify-between">
             <span className="font-semibold">{live ? <span className="text-live">● {live} jogo(s) ao vivo</span> : "Nenhum jogo ao vivo"}</span>
-            <Button size="sm" variant="secondary" onClick={refresh} disabled={busy}>{busy ? "Atualizando…" : "Atualizar"}</Button>
+            <Button size="sm" variant="secondary" onClick={refresh} disabled={busy}><RefreshCw className={busy ? "animate-spin motion-reduce:animate-none" : ""} />{busy ? "Atualizando…" : "Atualizar"}</Button>
           </div>
           <p className="mt-3 text-muted-foreground">Última atualização: {fmtTime(data.sync.lastOk)}</p>
+          <p className="mt-2 font-mono text-xs text-primary">{data.games.filter((g) => !!g.prediction).length} de {data.games.length || 14} prognósticos disponíveis</p>
           {data.sync.lastError && <p className="mt-2 text-xs text-away">Aviso: {data.sync.lastError}</p>}
           <p className="mt-3 text-xs text-muted-foreground">Dados oficiais da Caixa; placares de fonte pública gratuita. Atualização automática a cada 1–5 min.</p>
         </aside>

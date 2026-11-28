@@ -76,7 +76,7 @@ export function GameCard({ g }: { g: GameWithPred }) {
           </>
         ) : (
           <p className="text-xs text-muted-foreground">
-            {g.match_status === "validado" ? "Prognóstico sendo calculado…" : g.match_note ?? "Aguardando associação com a fonte de placares."}
+            {g.match_note ?? (g.state === "in" || g.state === "post" ? "Sem prognóstico registrado antes do início deste jogo." : g.match_status === "validado" ? "Prognóstico sendo calculado…" : "Aguardando associação com a fonte de placares.")}
           </p>
         )}
       </div>

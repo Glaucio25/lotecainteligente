@@ -133,7 +133,10 @@ function RootComponent() {
         </nav>
       </header>
       <main><Outlet /></main>
-      <footer className="mt-12 border-t border-border py-6 text-center text-xs text-muted-foreground">Loteca Inteligente · dados públicos e gratuitos · sem vínculo com a Caixa</footer>
+      <footer className="mt-12 border-t border-border px-4 py-6 text-center text-xs text-muted-foreground">
+        <p>Loteca Inteligente · dados públicos e gratuitos · sem vínculo com a Caixa</p>
+        <p className="mt-2">Autor do projeto: <span className="font-semibold text-foreground">Glaucio Veroneze</span></p>
+      </footer>
       <Toaster />
     </QueryClientProvider>
   );

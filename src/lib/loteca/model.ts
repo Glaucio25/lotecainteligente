@@ -1,6 +1,6 @@
 // Modelo estatístico de regras fixas (não é aprendizado de máquina):
 // médias ponderadas por recência + força ofensiva/defensiva + Poisson.
-export const MODEL_VERSION = "poisson-ponderado-v1";
+export const MODEL_VERSION = "poisson-ponderado-v2";
 
 export type Outcome = "1" | "X" | "2";
 export interface MatchRec {

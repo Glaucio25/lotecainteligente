@@ -2,14 +2,15 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
 import { brDate, findMatch, type Candidate } from "./match";
 import { MODEL_VERSION, predict, resultFromScore, type MatchRec } from "./model";
+import { mapConcurrent } from "./async";
 
 type DB = SupabaseClient<Database>;
 const CAIXA = "https://servicebus2.caixa.gov.br/portaldeloterias/api/loteca";
 const ESPN = "https://site.api.espn.com/apis/site/v2/sports/soccer";
-const UA = { "User-Agent": "Mozilla/5.0 (LotecaInteligente)", Accept: "application/json" };
+const UA = { "User-Agent": "Mozilla/5.0 (LotecaInteligente)", Accept: "application/json", Referer: "https://loterias.caixa.gov.br/" };
 const LEAGUE_SLUG: Record<string, string> = {
   "630": "bra.1", "4007": "bra.2", "700": "eng.1", "740": "esp.1", "730": "ita.1", "720": "ger.1",
-  "710": "fra.1", "715": "por.1", "725": "ned.1", "745": "arg.1", "3914": "eng.2",
+  "710": "fra.1", "715": "por.1", "725": "ned.1", "745": "arg.1", "3914": "eng.2", "783": "conmebol.libertadores",
 };
 
 async function getJson(url: string, timeoutMs = 12000): Promise<any> {
@@ -47,7 +48,16 @@ export async function maybeSync(db: DB, force = false) {
   const { data: claimed } = await db.rpc("try_claim_sync", { _key: "main", _min_seconds: interval });
   if (!claimed) return false;
   const errors: string[] = [];
-  try { await syncCaixa(db); } catch (e) { errors.push(`Caixa: ${(e as Error).message}`); }
+  const [{ data: official }, { data: latest }] = await Promise.all([
+    db.from("contests").select("updated_at").eq("status", "proximo").order("number", { ascending: false }).limit(1).maybeSingle(),
+    db.from("sync_log").select("created_at").eq("source", "caixa").order("created_at", { ascending: false }).limit(1).maybeSingle(),
+  ]);
+  const lastCaixa = latest?.created_at ?? official?.updated_at;
+  // Official schedule changes slowly; do not retry a blocked source every live tick.
+  if (!lastCaixa || Date.now() - new Date(lastCaixa).getTime() > 30 * 60e3) {
+    try { await syncCaixa(db); await log(db, "caixa", true, "ok"); }
+    catch (e) { errors.push(`Caixa: ${(e as Error).message}`); await log(db, "caixa", false, (e as Error).message); }
+  }
   try { await syncSports(db); } catch (e) { errors.push(`Placares: ${(e as Error).message}`); }
   try { await syncPredictions(db); } catch (e) { errors.push(`Prognósticos: ${(e as Error).message}`); }
   const today = new Date().toISOString().slice(0, 10);
@@ -158,14 +168,12 @@ async function syncSports(db: DB) {
     d.setUTCDate(d.getUTCDate() + 1); dates.add(d.toISOString().slice(0, 10).replaceAll("-", ""));
   }
   const events: ReturnType<typeof parseEvent>[] = [];
-  for (const d of dates) {
-    const j = await getJson(`${ESPN}/all/scoreboard?dates=${d}&limit=1000`);
-    for (const e of j.events ?? []) events.push(parseEvent(e));
-  }
+  const boards = await mapConcurrent([...dates], 6, (d) => getJson(`${ESPN}/all/scoreboard?dates=${d}&limit=1000`));
+  for (const j of boards) for (const e of j.events ?? []) events.push(parseEvent(e));
   const byId = new Map(events.map((e) => [e.id, e]));
   const cands: Candidate[] = events.map((e) => ({ id: e.id, date: e.date, homeNames: e.homeNames, awayNames: e.awayNames }));
   const now = new Date().toISOString();
-  for (const g of games) {
+  await mapConcurrent(games, 6, async (g) => {
     let ev = g.source_event_id ? byId.get(g.source_event_id) : undefined;
     const upd: Database["public"]["Tables"]["loteca_games"]["Update"] = {};
     if (g.match_status !== "validado") {
@@ -188,14 +196,14 @@ async function syncSports(db: DB) {
       });
     }
     if (Object.keys(upd).length) await db.from("loteca_games").update(upd).eq("contest", g.contest).eq("seq", g.seq);
-  }
+  });
 }
 
 // ---------- Prognósticos ----------
-async function teamHistory(teamId: string): Promise<MatchRec[]> {
-  const j = await getJson(`${ESPN}/all/teams/${teamId}/schedule`);
+export function parseHistory(j: any, teamId: string, before: number): MatchRec[] {
   const recs: MatchRec[] = [];
   for (const e of j.events ?? []) {
+    if (new Date(e.date).getTime() >= before) continue;
     const c = e.competitions?.[0]; if (!c?.status?.type?.completed) continue;
     const me = c.competitors?.find((x: any) => x.team?.id === teamId);
     const op = c.competitors?.find((x: any) => x.team?.id !== teamId);
@@ -207,23 +215,18 @@ async function teamHistory(teamId: string): Promise<MatchRec[]> {
   return recs.sort((a, b) => b.date.localeCompare(a.date));
 }
 
-const standingsCache = new Map<string, Map<string, number>>();
-async function rankOf(leagueId: string | null, teamId: string): Promise<number | null> {
-  const slug = leagueId ? LEAGUE_SLUG[leagueId] : undefined;
-  if (!slug) return null;
-  if (!standingsCache.has(slug)) {
-    const m = new Map<string, number>();
+async function teamHistory(teamId: string, leagueId: string | null, before: number): Promise<MatchRec[]> {
+  // The all endpoint returns empty schedules for some Brazilian clubs.
+  const primary = leagueId ? LEAGUE_SLUG[leagueId] : undefined;
+  const slugs = [...new Set([primary ?? "all", "all", "bra.1", "bra.2", "arg.1"])];
+  for (const slug of slugs) {
     try {
-      const j = await getJson(`https://site.api.espn.com/apis/v2/sports/soccer/${slug}/standings`);
-      const entries = j.children?.[0]?.standings?.entries ?? [];
-      for (const en of entries) {
-        const r = en.stats?.find((s: any) => s.name === "rank")?.value;
-        if (en.team?.id && r) m.set(String(en.team.id), Number(r));
-      }
-    } catch { /* sem classificação */ }
-    standingsCache.set(slug, m);
+      const j = await getJson(`${ESPN}/${slug}/teams/${teamId}/schedule`);
+      const records = parseHistory(j, teamId, before);
+      if (records.length >= 3) return records;
+    } catch { /* try the next free endpoint */ }
   }
-  return standingsCache.get(slug)!.get(teamId) ?? null;
+  return [];
 }
 
 async function syncPredictions(db: DB) {
@@ -231,20 +234,49 @@ async function syncPredictions(db: DB) {
   if (!next) return;
   const [{ data: games }, { data: preds }] = await Promise.all([
     db.from("loteca_games").select("*").eq("contest", next.number).eq("match_status", "validado"),
-    db.from("predictions").select("seq,generated_at").eq("contest", next.number),
+    db.from("predictions").select("seq,generated_at,model_version").eq("contest", next.number),
   ]);
-  const predAt = new Map((preds ?? []).map((p) => [p.seq, new Date(p.generated_at).getTime()]));
+  const predAt = new Map((preds ?? []).map((p) => [p.seq, p]));
   const now = Date.now();
   const todo = (games ?? []).filter((g) => g.kickoff && new Date(g.kickoff).getTime() > now + 5 * 60e3 && g.home_team_id && g.away_team_id
-    && (!predAt.has(g.seq) || now - predAt.get(g.seq)! > 6 * 3600e3)).slice(0, 5); // limita requisições por ciclo
-  for (const g of todo) {
-    const [home, away] = await Promise.all([teamHistory(g.home_team_id!), teamHistory(g.away_team_id!)]);
+    && (!predAt.has(g.seq) || predAt.get(g.seq)?.model_version !== MODEL_VERSION || now - new Date(predAt.get(g.seq)?.generated_at ?? 0).getTime() > 6 * 3600e3));
+  if (!todo.length) return;
+  const ranks = new Map<string, Map<string, number>>();
+  const slugs = [...new Set(todo.map((g) => LEAGUE_SLUG[g.source_league ?? ""]).filter((s): s is string => !!s))];
+  await mapConcurrent(slugs, 6, async (slug) => {
+    const rank = new Map<string, number>();
+    try {
+      const j = await getJson(`https://site.api.espn.com/apis/v2/sports/soccer/${slug}/standings`);
+      for (const child of j.children ?? []) for (const en of child.standings?.entries ?? []) {
+        const r = en.stats?.find((s: any) => s.name === "rank")?.value;
+        if (en.team?.id && r) rank.set(String(en.team.id), Number(r));
+      }
+    } catch { /* classification is optional */ }
+    ranks.set(slug, rank);
+  });
+  const histories = new Map<string, Promise<MatchRec[]>>();
+  const history = (id: string, league: string | null) => {
+    const key = `${league}-${id}`;
+    const cached = histories.get(key);
+    if (cached) return cached;
+    const pending = teamHistory(id, league, now);
+    histories.set(key, pending);
+    return pending;
+  };
+  // Three games, each with two histories, fit the six outbound slots.
+  await mapConcurrent(todo, 3, async (g) => {
+    if (!g.home_team_id || !g.away_team_id || !g.kickoff) return;
+    const [home, away] = await Promise.all([history(g.home_team_id, g.source_league), history(g.away_team_id, g.source_league)]);
     const h2h = home.filter((r) => r.oppId === g.away_team_id).slice(0, 5)
-      .map((r) => ({ homeGoals: r.gf, awayGoals: r.ga, date: r.date }));
-    const [homeRank, awayRank] = await Promise.all([rankOf(g.source_league, g.home_team_id!), rankOf(g.source_league, g.away_team_id!)]);
+      .map((r) => ({ homeGoals: r.isHome ? r.gf : r.ga, awayGoals: r.isHome ? r.ga : r.gf, date: r.date }));
+    const rank = ranks.get(LEAGUE_SLUG[g.source_league ?? ""] ?? "");
+    const homeRank = rank?.get(g.home_team_id) ?? null, awayRank = rank?.get(g.away_team_id) ?? null;
     const hn = g.home_full ?? g.home_name, an = g.away_full ?? g.away_name;
     const p = predict({ homeName: hn, awayName: an, home, away, h2h, homeRank, awayRank });
-    if (!p) { await log(db, "predicao", false, `Jogo ${g.seq}: dados insuficientes`); continue; }
+    if (!p) {
+      await db.from("loteca_games").update({ match_note: "Histórico insuficiente na fonte gratuita para calcular um prognóstico confiável." }).eq("contest", g.contest).eq("seq", g.seq);
+      await log(db, "predicao", false, `Jogo ${g.seq}: dados insuficientes`); return;
+    }
     const { error } = await db.from("predictions").upsert({
       contest: g.contest, seq: g.seq, p1: p.p1, px: p.px, p2: p.p2, lambda_home: p.lambdaHome, lambda_away: p.lambdaAway,
       pick: p.pick, top_pick: p.topPick, confidence: p.confidence, complete: p.complete,
@@ -252,5 +284,6 @@ async function syncPredictions(db: DB) {
       kickoff: g.kickoff, generated_at: new Date().toISOString(),
     });
     if (error) await log(db, "predicao", false, `Jogo ${g.seq}: ${error.message}`);
-  }
+    else if (g.match_note) await db.from("loteca_games").update({ match_note: null }).eq("contest", g.contest).eq("seq", g.seq);
+  });
 }

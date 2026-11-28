@@ -7,6 +7,8 @@ export const Route = createFileRoute("/metodologia")({
       { name: "description", content: "Modelo estatístico de Poisson ponderado, fontes de dados gratuitas e limitações dos prognósticos da Loteca." },
       { property: "og:title", content: "Metodologia dos prognósticos da Loteca" },
       { property: "og:description", content: "Entenda o modelo, as fontes e os limites das previsões." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
   component: Metodologia,
