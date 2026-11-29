@@ -20,9 +20,9 @@ export function ProbBar({ p1, px, p2 }: { p1: number; px: number; p2: number }) 
 
 function Team({ name, logo, align }: { name: string; logo: string | null; align: "l" | "r" }) {
   return (
-    <div className={`flex min-w-0 flex-1 items-center gap-2 ${align === "r" ? "flex-row-reverse text-right" : ""}`}>
+    <div className={`flex min-w-0 flex-1 flex-col items-center gap-2 sm:flex-row ${align === "r" ? "sm:flex-row-reverse sm:text-right" : ""}`}>
       {logo ? <img src={logo} alt="" className="h-8 w-8 shrink-0 object-contain" loading="lazy" /> : <div className="h-8 w-8 shrink-0 rounded-full bg-muted" />}
-      <span className="truncate font-display text-lg font-semibold uppercase tracking-wide">{name}</span>
+      <span className="max-w-full break-words text-center font-display text-base font-semibold uppercase sm:text-lg">{name}</span>
     </div>
   );
 }
@@ -33,12 +33,12 @@ export function GameCard({ g }: { g: GameWithPred }) {
   const live = g.state === "in";
   const done = g.state === "post";
   const p = g.prediction;
-  const evs = (Array.isArray(g.events) ? g.events : []) as Ev[];
+  const evs = ((Array.isArray(g.events) ? g.events : []) as Ev[]).filter((e) => ["gol", "vermelho", "amarelo"].includes(e.type));
   const res = done && g.home_score != null && g.away_score != null ? (g.home_score > g.away_score ? "1" : g.home_score === g.away_score ? "X" : "2") : null;
   return (
-    <article className={`rounded-lg border bg-card p-4 ${live ? "border-live" : "border-border"}`}>
+    <article className={`min-w-0 rounded-lg border bg-card p-4 ${live ? "border-live" : "border-border"}`}>
       <div className="mb-3 flex items-center justify-between gap-2 text-xs text-muted-foreground">
-        <span className="font-mono">JOGO {String(g.seq).padStart(2, "0")}</span>
+        <span className="shrink-0 font-mono">JOGO {String(g.seq).padStart(2, "0")}</span>
         <span className="truncate">{g.league_name ?? ""}</span>
         {live ? (
           <span className="flex items-center gap-1 font-semibold text-live"><span className="h-2 w-2 animate-pulse rounded-full bg-live" />AO VIVO {g.clock}</span>
@@ -46,7 +46,7 @@ export function GameCard({ g }: { g: GameWithPred }) {
       </div>
       <div className="flex items-center gap-3">
         <Team name={g.home_name} logo={g.home_logo} align="l" />
-        <div className="shrink-0 rounded bg-secondary px-3 py-1 font-mono text-xl font-bold tabular-nums">
+        <div className="shrink-0 rounded bg-secondary px-2 py-1 font-mono text-xl font-bold tabular-nums sm:px-3">
           {g.home_score ?? "-"} : {g.away_score ?? "-"}
         </div>
         <Team name={g.away_name} logo={g.away_logo} align="r" />
@@ -64,7 +64,7 @@ export function GameCard({ g }: { g: GameWithPred }) {
       <div className="mt-3 border-t border-border pt-3">
         {p ? (
           <>
-            <div className="mb-2 flex items-center justify-between text-sm">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-1 text-sm">
               <span>Prognóstico: <b className="font-mono text-primary">{p.pick}</b>{res && <span className={`ml-2 text-xs ${p.pick.includes(res) ? "text-primary" : "text-away"}`}>{p.pick.includes(res) ? "✔ acertou" : "✘ errou"}</span>}</span>
               <span className="text-xs text-muted-foreground">confiança {p.confidence}</span>
             </div>

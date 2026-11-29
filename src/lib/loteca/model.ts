@@ -1,6 +1,6 @@
 // Modelo estatístico de regras fixas (não é aprendizado de máquina):
 // médias ponderadas por recência + força ofensiva/defensiva + Poisson.
-export const MODEL_VERSION = "poisson-ponderado-v2";
+export const MODEL_VERSION = "poisson-season-v3";
 
 export type Outcome = "1" | "X" | "2";
 export interface MatchRec {
@@ -39,8 +39,8 @@ export function teamForm(recsAll: MatchRec[]): TeamForm {
   const res = (r: MatchRec) => (r.gf > r.ga ? "W" : r.gf === r.ga ? "D" : "L");
   const count = (arr: MatchRec[], t: string) => arr.filter((r) => res(r) === t).length;
   const l5 = recs.slice(0, 5);
-  const home = recs.filter((r) => r.isHome);
-  const away = recs.filter((r) => !r.isHome);
+  const home = recsAll.filter((r) => r.isHome).slice(0, 10);
+  const away = recsAll.filter((r) => !r.isHome).slice(0, 10);
   const pts = (arr: MatchRec[]) => arr.reduce((s, r) => s + (res(r) === "W" ? 3 : res(r) === "D" ? 1 : 0), 0);
   const avg = (a: number[]) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0);
   return {
@@ -80,7 +80,7 @@ export function toPercent(p: [number, number, number]): [number, number, number]
   const fl = raw.map(Math.floor);
   let rest = 100 - fl.reduce((a, b) => a + b, 0);
   const order = raw.map((v, i) => [v - Math.floor(v), i] as const).sort((a, b) => b[0] - a[0]);
-  for (const [, i] of order) { if (rest <= 0) break; fl[i]! += 1; rest--; }
+  for (const [, i] of order) { if (rest <= 0) break; fl[i] = (fl[i] ?? 0) + 1; rest--; }
   return fl as [number, number, number];
 }
 
@@ -88,7 +88,7 @@ export function principalPick(p1: number, px: number, p2: number): string {
   const arr: [Outcome, number][] = [["1", p1], ["X", px], ["2", p2]];
   const s = [...arr].sort((a, b) => b[1] - a[1]);
   const [a, b, c] = s as [[Outcome, number], [Outcome, number], [Outcome, number]];
-  if (a[1] >= 50) return a[0];
+  if (a[1] >= 60 && a[1] - b[1] >= 20) return a[0];
   if (a[1] - c[1] < 10) return "1X2";
   return ["1", "X", "2"].filter((o) => o === a[0] || o === b[0]).join("");
 }
@@ -97,7 +97,7 @@ export function confidenceLevel(top: number, complete: boolean, minGames: number
   let lvl = top >= 55 ? 2 : top >= 42 ? 1 : 0;
   if (!complete) lvl -= 1;
   if (minGames < 5) lvl = 0;
-  return (["baixo", "médio", "alto"] as const)[Math.max(0, lvl)]!;
+  return (["baixo", "médio", "alto"] as const)[Math.max(0, lvl)] ?? "baixo";
 }
 
 export interface PredictionInput {
@@ -105,6 +105,7 @@ export interface PredictionInput {
   home: MatchRec[]; away: MatchRec[];
   h2h: { homeGoals: number; awayGoals: number; date: string }[]; // da perspectiva do mandante atual
   homeRank?: number | null; awayRank?: number | null;
+  neutralSite?: boolean;
 }
 
 export interface PredictionOutput {
@@ -131,16 +132,30 @@ export function predict(inp: PredictionInput): PredictionOutput | null {
   missing.push("desfalques e suspensões não verificados (sem fonte gratuita confiável)");
 
   const all = [...inp.home.slice(0, 10), ...inp.away.slice(0, 10)];
-  const leagueAvg = clamp(all.reduce((s, r) => s + r.gf + r.ga, 0) / (2 * all.length), 0.8, 2.0);
-  const blend = (specific: number | null, overall: number) => (specific == null ? overall : 0.6 * specific + 0.4 * overall);
-  const attH = blend(H.wHomeGf, H.wGf) / leagueAvg;
-  const defH = blend(H.wHomeGa, H.wGa) / leagueAvg;
-  const attA = blend(A.wAwayGf, A.wGf) / leagueAvg;
-  const defA = blend(A.wAwayGa, A.wGa) / leagueAvg;
+  const sampleAvg = all.reduce((s, r) => s + r.gf + r.ga, 0) / (2 * all.length);
+  const leagueAvg = clamp(0.6 * sampleAvg + 0.4 * 1.35, 0.9, 1.8);
+  const season = (records: MatchRec[], field: "gf" | "ga") => {
+    const sample = records.slice(0, 30);
+    return sample.reduce((sum, r) => sum + r[field], 0) / sample.length;
+  };
+  const blend = (specific: number | null, overall: number, baseline: number) => {
+    const recent = specific == null || inp.neutralSite ? overall : 0.5 * specific + 0.5 * overall;
+    return 0.6 * recent + 0.4 * baseline;
+  };
+  const attH = blend(H.wHomeGf, H.wGf, season(inp.home, "gf")) / leagueAvg;
+  const defH = blend(H.wHomeGa, H.wGa, season(inp.home, "ga")) / leagueAvg;
+  const attA = blend(A.wAwayGf, A.wGf, season(inp.away, "gf")) / leagueAvg;
+  const defA = blend(A.wAwayGa, A.wGa, season(inp.away, "ga")) / leagueAvg;
   // encolhe para a média (amostras pequenas)
-  const shrink = (x: number) => 0.75 * x + 0.25;
-  let lh = leagueAvg * shrink(attH) * shrink(defA) * 1.08;
-  let la = leagueAvg * shrink(attA) * shrink(defH) * 0.94;
+  const reliability = Math.min(0.7, Math.min(H.games, A.games) / 15);
+  const shrink = (x: number) => reliability * x + (1 - reliability);
+  let lh = leagueAvg * shrink(attH) * shrink(defA) * (inp.neutralSite ? 1 : 1.08);
+  let la = leagueAvg * shrink(attA) * shrink(defH) * (inp.neutralSite ? 1 : 0.94);
+  // Season ranking is a modest independent signal, not a substitute for form.
+  if (inp.homeRank != null && inp.awayRank != null) {
+    const strength = clamp((inp.awayRank - inp.homeRank) / 19, -1, 1) * 0.12;
+    lh *= 1 + strength; la *= 1 - strength;
+  }
   // momento (pontos nos últimos 5) – ajuste leve
   const mom = (H.formPts5 - A.formPts5) / 15; // -1..1
   lh *= 1 + 0.08 * mom; la *= 1 - 0.08 * mom;
@@ -151,10 +166,13 @@ export function predict(inp: PredictionInput): PredictionOutput | null {
   }
   lh = clamp(lh, 0.2, 4); la = clamp(la, 0.2, 4);
   const pr = outcomeProbs(lh, la);
-  const [p1, px, p2] = toPercent([pr.p1, pr.px, pr.p2]);
+  // Pull extreme estimates towards a prior; uncalibrated models must not imply certainty.
+  const weight = Math.min(H.games, A.games) < 5 ? 0.7 : 0.9;
+  const prior = inp.neutralSite ? [0.36, 0.28, 0.36] : [0.40, 0.28, 0.32];
+  const [p1, px, p2] = toPercent([weight * pr.p1 + (1 - weight) * (prior[0] ?? 0.4), weight * pr.px + (1 - weight) * (prior[1] ?? 0.28), weight * pr.p2 + (1 - weight) * (prior[2] ?? 0.32)]);
   const top = Math.max(p1, px, p2);
   const topPick: Outcome = top === p1 ? "1" : top === px ? "X" : "2";
-  const complete = H.games >= 10 && A.games >= 10 && inp.h2h.length > 0 && inp.homeRank != null && inp.awayRank != null;
+  const complete = missing.length === 0;
   const confidence = confidenceLevel(top, complete, Math.min(H.games, A.games));
 
   const favHome = H.homeGames ? `aproveitamento de ${Math.round((H.homePts / (H.homeGames * 3)) * 100)}% como mandante` : `média de ${f1(H.gfAvg)} gols marcados`;
@@ -170,6 +188,8 @@ export function predict(inp: PredictionInput): PredictionOutput | null {
     `${inp.awayName}: ${A.w10}V ${A.d10}E ${A.l10}D nos últimos ${A.games}, ${f1(A.gfAvg)} marcados e ${f1(A.gaAvg)} sofridos.`,
   ];
   if (inp.h2h.length) parts.push(`Confrontos diretos encontrados: ${inp.h2h.length}.`);
+  if (inp.neutralSite) parts.push("Campo neutro: sem vantagem de mando.");
+  if (inp.homeRank != null && inp.awayRank != null) parts.push(`Classificação: mandante ${inp.homeRank}º, visitante ${inp.awayRank}º; ajuste moderado pela campanha.`);
   if (px >= 30) parts.push(`Chance relevante de empate (${px}%).`);
   if (!complete) parts.push("Análise incompleta: confiança reduzida.");
 
@@ -179,7 +199,7 @@ export function predict(inp: PredictionInput): PredictionOutput | null {
     explanation: parts.join(" "),
     factors: {
       home: H, away: A, h2h: inp.h2h, homeRank: inp.homeRank ?? null, awayRank: inp.awayRank ?? null,
-      homeFactor, awayFactor, drawChance: px, missing, leagueAvg,
+      homeFactor, awayFactor, drawChance: px, missing, leagueAvg, neutralSite: !!inp.neutralSite, probabilityShrinkage: 1 - weight,
     },
   };
 }

@@ -18,10 +18,11 @@ function Metodologia() {
   const items: [string, string][] = [
     ["Fontes oficiais", "A programação e os resultados oficiais vêm da API pública da Caixa Econômica Federal. Os placares ao vivo, escudos e históricos vêm de uma fonte esportiva pública e gratuita."],
     ["Associação dos jogos", "Cada confronto da Caixa é ligado à partida correta comparando nomes dos times e data. Se houver dúvida, o jogo fica marcado como pendente em vez de mostrar um placar errado."],
-    ["Modelo estatístico", "Usamos um modelo de Poisson: estimamos os gols esperados de cada time a partir dos últimos jogos (com mais peso para os recentes), desempenho em casa e fora, confronto direto e posição na tabela. Disso saem as probabilidades de 1, X e 2."],
+    ["Modelo estatístico", "Usamos Poisson com forma recente e campanha de até 30 partidas, desempenho em casa e fora, confrontos diretos e ajuste moderado pela classificação. Em campo neutro, retiramos a vantagem de mando. Amostras pequenas e probabilidades extremas recebem ajustes conservadores."],
     ["Confiança", "A confiança é alta quando um resultado se destaca e há bastante histórico; baixa quando os números são parecidos ou faltam dados."],
     ["Volantes", "O gerador coloca triplos e duplos nos jogos mais incertos e respeita os limites e preços da Caixa."],
     ["Limitações", "Futebol é imprevisível. Lesões, escalações e motivação não entram no modelo. Os prognósticos não garantem acerto nem lucro."],
+    ["Avaliação honesta", "Não alteramos prognósticos depois do início do jogo para transformar erros em acertos. Cada análise mantém sua versão e data de geração. A revisão do modelo ainda não tem melhoria de acerto comprovada em uma amostra independente."],
   ];
   return (
     <div className="mx-auto max-w-3xl px-4 py-8">

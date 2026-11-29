@@ -33,3 +33,5 @@ use the editor.
 - Bound ingestion to six outbound requests and calculate three games concurrently; try league-specific histories before fallbacks to avoid empty all-league schedules.
 - Keep visitor tickets in browser storage rather than exposing privileged device-ID CRUD; hydrate storage after mount to preserve SSR and privacy.
 - Format match/update timestamps explicitly in America/Sao_Paulo to keep SSR and browser displays identical.
+- Share a five-minute standings cache between predictions and the league table; neutral-site context travels in the game's JSON events.
+- Freeze predictions for live/finished fixtures; model revisions apply only before kickoff and never rewrite errors into wins.

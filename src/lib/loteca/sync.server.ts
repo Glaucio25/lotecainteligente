@@ -3,6 +3,7 @@ import type { Database } from "@/integrations/supabase/types";
 import { brDate, findMatch, type Candidate } from "./match";
 import { MODEL_VERSION, predict, resultFromScore, type MatchRec } from "./model";
 import { mapConcurrent } from "./async";
+import { standings } from "./standings.server";
 
 type DB = SupabaseClient<Database>;
 const CAIXA = "https://servicebus2.caixa.gov.br/portaldeloterias/api/loteca";
@@ -141,6 +142,7 @@ function parseEvent(e: any) {
   const st = e.status ?? c.status ?? {};
   return {
     id: String(e.id), date: e.date as string, leagueId,
+    neutralSite: !!c.neutralSite,
     homeNames: names(h.team), awayNames: names(a.team),
     home: h, away: a, venue: c.venue?.fullName ? [c.venue.fullName, c.venue.address?.city].filter(Boolean).join(" – ") : null,
     state: st.type?.state ?? null, statusName: st.type?.name ?? null, clock: st.displayClock ?? null, period: st.period ?? null,
@@ -192,7 +194,7 @@ async function syncSports(db: DB) {
         venue: ev.venue, kickoff: ev.date, state: ev.state, status_detail: ev.statusName, clock: ev.clock, period: ev.period,
         home_score: ev.state === "pre" ? null : Number(ev.home.score ?? 0),
         away_score: ev.state === "pre" ? null : Number(ev.away.score ?? 0),
-        events: ev.details, live_updated_at: now,
+        events: [...ev.details, { type: "context", neutralSite: ev.neutralSite }], live_updated_at: now,
       });
     }
     if (Object.keys(upd).length) await db.from("loteca_games").update(upd).eq("contest", g.contest).eq("seq", g.seq);
@@ -213,6 +215,10 @@ export function parseHistory(j: any, teamId: string, before: number): MatchRec[]
     recs.push({ date: e.date, isHome: me.homeAway === "home", gf, ga, oppId: String(op.team.id) });
   }
   return recs.sort((a, b) => b.date.localeCompare(a.date));
+}
+
+export function canPredict(kickoff: string | null, state: string | null, now: number): boolean {
+  return !!kickoff && state !== "in" && state !== "post" && new Date(kickoff).getTime() > now + 5 * 60e3;
 }
 
 async function teamHistory(teamId: string, leagueId: string | null, before: number): Promise<MatchRec[]> {
@@ -238,20 +244,15 @@ async function syncPredictions(db: DB) {
   ]);
   const predAt = new Map((preds ?? []).map((p) => [p.seq, p]));
   const now = Date.now();
-  const todo = (games ?? []).filter((g) => g.kickoff && new Date(g.kickoff).getTime() > now + 5 * 60e3 && g.home_team_id && g.away_team_id
+  const todo = (games ?? []).filter((g) => canPredict(g.kickoff, g.state, now) && g.home_team_id && g.away_team_id
     && (!predAt.has(g.seq) || predAt.get(g.seq)?.model_version !== MODEL_VERSION || now - new Date(predAt.get(g.seq)?.generated_at ?? 0).getTime() > 6 * 3600e3));
   if (!todo.length) return;
   const ranks = new Map<string, Map<string, number>>();
   const slugs = [...new Set(todo.map((g) => LEAGUE_SLUG[g.source_league ?? ""]).filter((s): s is string => !!s))];
   await mapConcurrent(slugs, 6, async (slug) => {
     const rank = new Map<string, number>();
-    try {
-      const j = await getJson(`https://site.api.espn.com/apis/v2/sports/soccer/${slug}/standings`);
-      for (const child of j.children ?? []) for (const en of child.standings?.entries ?? []) {
-        const r = en.stats?.find((s: any) => s.name === "rank")?.value;
-        if (en.team?.id && r) rank.set(String(en.team.id), Number(r));
-      }
-    } catch { /* classification is optional */ }
+    const table = await standings(slug);
+    for (const entry of table.rows) rank.set(entry.id, entry.rank);
     ranks.set(slug, rank);
   });
   const histories = new Map<string, Promise<MatchRec[]>>();
@@ -272,7 +273,8 @@ async function syncPredictions(db: DB) {
     const rank = ranks.get(LEAGUE_SLUG[g.source_league ?? ""] ?? "");
     const homeRank = rank?.get(g.home_team_id) ?? null, awayRank = rank?.get(g.away_team_id) ?? null;
     const hn = g.home_full ?? g.home_name, an = g.away_full ?? g.away_name;
-    const p = predict({ homeName: hn, awayName: an, home, away, h2h, homeRank, awayRank });
+    const neutralSite = Array.isArray(g.events) && g.events.some((e) => e !== null && typeof e === "object" && !Array.isArray(e) && e['type'] === "context" && e['neutralSite'] === true);
+    const p = predict({ homeName: hn, awayName: an, home, away, h2h, homeRank, awayRank, neutralSite });
     if (!p) {
       await db.from("loteca_games").update({ match_note: "Histórico insuficiente na fonte gratuita para calcular um prognóstico confiável." }).eq("contest", g.contest).eq("seq", g.seq);
       await log(db, "predicao", false, `Jogo ${g.seq}: dados insuficientes`); return;

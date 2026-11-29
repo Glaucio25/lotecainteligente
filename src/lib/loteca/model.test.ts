@@ -27,10 +27,28 @@ describe("probabilidades", () => {
     expect(predict({ homeName: "A", awayName: "B", home: recs(1, 1, 2), away: recs(1, 1), h2h: [] })).toBeNull());
   it("análise sem confronto direto fica incompleta", () =>
     expect(predict({ homeName: "A", awayName: "B", home: recs(2, 1), away: recs(1, 1), h2h: [] })!.complete).toBe(false));
-  it("palpite principal: seco ≥50%, duplo, triplo quando equilibrado", () => {
-    expect(principalPick(55, 25, 20)).toBe("1");
+  it("palpite principal: simples só com margem ampla, protege jogos incertos", () => {
+    expect(principalPick(55, 25, 20)).toBe("1X");
+    expect(principalPick(65, 20, 15)).toBe("1");
     expect(principalPick(38, 30, 32)).toBe("1X2");
     expect(principalPick(45, 33, 22)).toBe("1X");
+  });
+  it("campo neutro remove a vantagem do mandante com forças iguais", () => {
+    const base = { homeName: "A", awayName: "B", home: recs(1, 1), away: recs(1, 1), h2h: [] };
+    const neutral = predict({ ...base, neutralSite: true });
+    const home = predict(base);
+    if (!neutral || !home) throw new Error("Missing prediction");
+    expect(neutral.lambdaHome).toBe(neutral.lambdaAway);
+    expect(Math.abs(neutral.p1 - neutral.p2)).toBeLessThanOrEqual(1); // integer rounding
+    expect(home.p1).toBeGreaterThan(home.p2);
+  });
+  it("classificação melhora moderadamente a chance do líder", () => {
+    const base = { homeName: "A", awayName: "B", home: recs(1, 1), away: recs(1, 1), h2h: [], neutralSite: true };
+    const leader = predict({ ...base, homeRank: 1, awayRank: 20 });
+    const equal = predict({ ...base, homeRank: 10, awayRank: 10 });
+    if (!leader || !equal) throw new Error("Missing prediction");
+    expect(leader.p1).toBeGreaterThan(equal.p1);
+    expect(leader.p1 - equal.p1).toBeLessThan(15);
   });
 });
 

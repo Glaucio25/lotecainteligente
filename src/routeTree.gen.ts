@@ -10,6 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as BrasileiraoRouteImport } from './routes/brasileirao'
 import { Route as HistoricoRouteImport } from './routes/historico'
 import { Route as MetodologiaRouteImport } from './routes/metodologia'
 import { Route as VolanteRouteImport } from './routes/volante'
@@ -17,6 +18,11 @@ import { Route as VolanteRouteImport } from './routes/volante'
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const BrasileiraoRoute = BrasileiraoRouteImport.update({
+  id: '/brasileirao',
+  path: '/brasileirao',
   getParentRoute: () => rootRouteImport,
 } as any)
 const HistoricoRoute = HistoricoRouteImport.update({
@@ -37,12 +43,14 @@ const VolanteRoute = VolanteRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/brasileirao': typeof BrasileiraoRoute
   '/historico': typeof HistoricoRoute
   '/metodologia': typeof MetodologiaRoute
   '/volante': typeof VolanteRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/brasileirao': typeof BrasileiraoRoute
   '/historico': typeof HistoricoRoute
   '/metodologia': typeof MetodologiaRoute
   '/volante': typeof VolanteRoute
@@ -50,20 +58,28 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/brasileirao': typeof BrasileiraoRoute
   '/historico': typeof HistoricoRoute
   '/metodologia': typeof MetodologiaRoute
   '/volante': typeof VolanteRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/historico' | '/metodologia' | '/volante'
+  fullPaths: '/' | '/brasileirao' | '/historico' | '/metodologia' | '/volante'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/historico' | '/metodologia' | '/volante'
-  id: '__root__' | '/' | '/historico' | '/metodologia' | '/volante'
+  to: '/' | '/brasileirao' | '/historico' | '/metodologia' | '/volante'
+  id:
+    | '__root__'
+    | '/'
+    | '/brasileirao'
+    | '/historico'
+    | '/metodologia'
+    | '/volante'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  BrasileiraoRoute: typeof BrasileiraoRoute
   HistoricoRoute: typeof HistoricoRoute
   MetodologiaRoute: typeof MetodologiaRoute
   VolanteRoute: typeof VolanteRoute
@@ -76,6 +92,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/brasileirao': {
+      id: '/brasileirao'
+      path: '/brasileirao'
+      fullPath: '/brasileirao'
+      preLoaderRoute: typeof BrasileiraoRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/historico': {
@@ -104,6 +127,7 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  BrasileiraoRoute: BrasileiraoRoute,
   HistoricoRoute: HistoricoRoute,
   MetodologiaRoute: MetodologiaRoute,
   VolanteRoute: VolanteRoute,

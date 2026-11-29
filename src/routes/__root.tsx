@@ -127,7 +127,7 @@ function RootComponent() {
       <header className="sticky top-0 z-10 border-b border-border bg-background/90 backdrop-blur">
         <nav className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-5 gap-y-1 px-4 py-3">
           <Link to="/" className="mr-auto font-display text-2xl font-bold uppercase tracking-wide">Loteca<span className="text-primary">Inteligente</span></Link>
-          {([["/", "Ao vivo"], ["/volante", "Volante"], ["/historico", "Histórico"], ["/metodologia", "Como funciona"]] as const).map(([to, l]) => (
+          {([["/", "Ao vivo"], ["/volante", "Volante"], ["/brasileirao", "Brasileirão"], ["/historico", "Histórico"], ["/metodologia", "Como funciona"]] as const).map(([to, l]) => (
             <Link key={to} to={to} activeOptions={{ exact: true }} className="text-sm text-muted-foreground hover:text-foreground" activeProps={{ className: "text-sm font-semibold text-primary" }}>{l}</Link>
           ))}
         </nav>
