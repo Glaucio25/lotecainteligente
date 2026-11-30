@@ -32,12 +32,12 @@ async function log(db: DB, source: string, ok: boolean, message: string) {
   await db.from("sync_log").insert({ source, ok, message: message.slice(0, 500) });
 }
 
-/** Intervalo adaptativo: 60s com jogo ao vivo/próximo, 5 min em dia de jogo, 30 min fora disso. */
+/** Intervalo adaptativo: 30s com jogo ao vivo, 60s perto do início/próximo, 5 min em dia de jogo, 30 min fora disso. */
 export async function syncInterval(db: DB): Promise<number> {
   const now = Date.now();
   const { data } = await db.from("loteca_games").select("state,kickoff,game_date").order("contest", { ascending: false }).limit(28);
   const rows = data ?? [];
-  if (rows.some((g) => g.state === "in")) return 60;
+  if (rows.some((g) => g.state === "in")) return 30;
   if (rows.some((g) => g.kickoff && Math.abs(new Date(g.kickoff).getTime() - now) < 3 * 3600e3 && g.state !== "post")) return 60;
   const today = brDate(new Date().toISOString());
   if (rows.some((g) => g.game_date === today)) return 300;
@@ -110,15 +110,20 @@ async function syncCaixa(db: DB) {
   const nextNum: number = last.numeroConcursoProximo;
   const progNum: number | undefined = p?.nuConcurso ?? p?.listaJogos?.[0]?.nuConcurso;
   const published = !!(progNum && progNum === nextNum && p.listaJogos?.length);
+  // Depois que a Caixa tira a programação do ar (jogos já disputados), mantém os 14 jogos visíveis até a apuração.
+  const { count: stored } = await db.from("loteca_games").select("seq", { count: "exact", head: true }).eq("contest", nextNum);
+  const keep = !published && (stored ?? 0) >= 14;
   await db.from("contests").upsert({
     number: nextNum,
     draw_date: brToIso(p?.dataProximoConcurso) ?? brToIso(last.dataProximoConcurso),
-    bet_start: published ? brToIso(p.dataInicioApostas) : null,
-    bet_end: published ? brToIso(p.dataFimApostas) : null,
-    games_start: published ? brToIso(p.dataInicioRealizacaoJogos) : null,
-    games_end: published ? brToIso(p.dataFimRealizacaoJogos) : null,
+    ...(keep ? {} : {
+      bet_start: published ? brToIso(p.dataInicioApostas) : null,
+      bet_end: published ? brToIso(p.dataFimApostas) : null,
+      games_start: published ? brToIso(p.dataInicioRealizacaoJogos) : null,
+      games_end: published ? brToIso(p.dataFimRealizacaoJogos) : null,
+    }),
     estimated_prize: last.valorEstimadoProximoConcurso ?? null,
-    status: "proximo", official_published: published, updated_at: new Date().toISOString(),
+    status: "proximo", official_published: published || keep, updated_at: new Date().toISOString(),
   });
   if (!published) return;
   for (const g of p.listaJogos) {

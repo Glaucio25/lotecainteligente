@@ -13,7 +13,7 @@ export const dashboardQuery = queryOptions({
   queryKey: ["dashboard"],
   queryFn: () => getDashboard(),
   staleTime: 30_000,
-  refetchInterval: (q) => (q.state.data?.games.some((g) => !g.prediction && g.state === "pre") ? 15_000 : q.state.data?.games.some((g) => g.state === "in") ? 60_000 : 300_000),
+  refetchInterval: (q) => (q.state.data?.games.some((g) => !g.prediction && g.state === "pre") ? 15_000 : q.state.data?.games.some((g) => g.state === "in") ? 30_000 : 300_000),
 });
 
 export const Route = createFileRoute("/")({
@@ -36,6 +36,7 @@ function Index() {
   const qc = useQueryClient();
   const [busy, setBusy] = useState(false);
   const refreshFn = useServerFn(refreshDashboard);
+  const live = data.games.filter((g) => g.state === "in").length;
   useEffect(() => {
     let active = true;
     const update = async () => {
@@ -45,11 +46,10 @@ function Index() {
       } catch { /* cached data remains available */ }
     };
     void update();
-    const timer = setInterval(() => { void update(); }, 60_000);
+    const timer = setInterval(() => { void update(); }, live ? 30_000 : 60_000);
     return () => { active = false; clearInterval(timer); };
-  }, [qc, refreshFn]);
+  }, [qc, refreshFn, live]);
   const c = data.contest;
-  const live = data.games.filter((g) => g.state === "in").length;
   const refresh = async () => {
     setBusy(true);
     try { qc.setQueryData(["dashboard"], await refreshFn()); }
@@ -81,7 +81,7 @@ function Index() {
           <p className="mt-3 text-muted-foreground">Última atualização: {fmtTime(data.sync.lastOk)}</p>
           <p className="mt-2 font-mono text-xs text-primary">{data.games.filter((g) => !!g.prediction).length} de {data.games.length || 14} prognósticos disponíveis</p>
           {data.sync.lastError && <p className="mt-2 text-xs text-away">Aviso: {data.sync.lastError}</p>}
-          <p className="mt-3 text-xs text-muted-foreground">Dados oficiais da Caixa; placares de fonte pública gratuita. Atualização automática a cada 1–5 min.</p>
+          <p className="mt-3 text-xs text-muted-foreground">Dados oficiais da Caixa; placares de fonte pública gratuita. Atualização automática a cada 30 s com jogos ao vivo (1–5 min fora disso). Toque num jogo ao vivo ou encerrado para ver as estatísticas.</p>
         </aside>
       </section>
 

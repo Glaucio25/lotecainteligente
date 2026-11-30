@@ -2,6 +2,56 @@ export interface Standing {
   id: string; name: string; logo: string | null; rank: number;
   points: number; played: number; wins: number; draws: number; losses: number;
   goalsFor: number; goalsAgainst: number; goalDifference: number;
+  /** Partida em andamento que já está contando na tabela (provisória). */
+  live?: { score: string; opponent: string; clock: string; delta: number };
+}
+export interface LiveGame { homeId: string; awayId: string; homeName: string; awayName: string; homeScore: number; awayScore: number; clock: string }
+
+/** Aplica os jogos ao vivo como se terminassem agora: vitória 3, empate 1, derrota 0. */
+export function applyLive(rows: Standing[], games: LiveGame[]): Standing[] {
+  const map = new Map(rows.map((r) => [r.id, { ...r }]));
+  for (const g of games) {
+    const h = map.get(g.homeId), a = map.get(g.awayId);
+    if (!h || !a) continue;
+    const hp = g.homeScore > g.awayScore ? 3 : g.homeScore === g.awayScore ? 1 : 0;
+    const ap = g.awayScore > g.homeScore ? 3 : g.homeScore === g.awayScore ? 1 : 0;
+    for (const [t, pts, gf, ga, opp, score] of [[h, hp, g.homeScore, g.awayScore, g.awayName, `${g.homeScore}-${g.awayScore}`], [a, ap, g.awayScore, g.homeScore, g.homeName, `${g.awayScore}-${g.homeScore}`]] as const) {
+      t.points += pts; t.played += 1; t.goalsFor += gf; t.goalsAgainst += ga; t.goalDifference = t.goalsFor - t.goalsAgainst;
+      if (pts === 3) t.wins += 1; else if (pts === 1) t.draws += 1; else t.losses += 1;
+      t.live = { score, opponent: opp, clock: g.clock, delta: 0 };
+    }
+  }
+  const sorted = [...map.values()].sort((x, y) => y.points - x.points || y.wins - x.wins || y.goalDifference - x.goalDifference || y.goalsFor - x.goalsFor || x.rank - y.rank);
+  return sorted.map((r, i) => ({ ...r, ...(r.live ? { live: { ...r.live, delta: r.rank - (i + 1) } } : {}), rank: i + 1 }));
+}
+
+const liveCache = new Map<string, { until: number; games: LiveGame[] }>();
+async function liveGames(slug: string): Promise<LiveGame[]> {
+  const c = liveCache.get(slug);
+  if (c && c.until > Date.now()) return c.games;
+  try {
+    const r = await fetch(`https://site.api.espn.com/apis/site/v2/sports/soccer/${slug}/scoreboard`, { headers: { "User-Agent": "Mozilla/5.0 (LotecaInteligente)", Accept: "application/json" }, signal: AbortSignal.timeout(8000) });
+    if (!r.ok) throw new Error(`Scoreboard HTTP ${r.status}`);
+    const j = await r.json() as any;
+    const games: LiveGame[] = [];
+    for (const e of j.events ?? []) {
+      if (e.status?.type?.state !== "in") continue;
+      const cs = e.competitions?.[0]?.competitors ?? [];
+      const h = cs.find((x: any) => x.homeAway === "home"), a = cs.find((x: any) => x.homeAway === "away");
+      if (!h || !a) continue;
+      games.push({ homeId: String(h.team.id), awayId: String(a.team.id), homeName: h.team.shortDisplayName ?? h.team.displayName, awayName: a.team.shortDisplayName ?? a.team.displayName,
+        homeScore: Number(h.score ?? 0), awayScore: Number(a.score ?? 0), clock: e.status?.type?.shortDetail ?? "" });
+    }
+    liveCache.set(slug, { until: Date.now() + 30000, games });
+    return games;
+  } catch (error) { console.error("Jogos ao vivo", error); return c?.games ?? []; }
+}
+
+/** Classificação oficial + jogos em andamento contando provisoriamente. */
+export async function liveStandings(slug: string): Promise<LeagueTable & { liveCount: number }> {
+  const [table, games] = await Promise.all([standings(slug), liveGames(slug)]);
+  if (!games.length || !table.rows.length) return { ...table, liveCount: 0 };
+  return { ...table, rows: applyLive(table.rows, games), liveCount: games.length, updatedAt: new Date().toISOString() };
 }
 export interface LeagueTable { season: number; rows: Standing[]; updatedAt: string; error: string | null }
 const cache = new Map<string, { until: number; data: LeagueTable }>();

@@ -1,5 +1,7 @@
 import type { GameWithPred } from "@/lib/loteca/api.functions";
 import { fmtTime, fmtDate } from "@/lib/loteca/format";
+import { useState, type MouseEvent, type KeyboardEvent } from "react";
+import { MatchStatsDialog } from "./MatchStatsDialog";
 
 export function ProbBar({ p1, px, p2 }: { p1: number; px: number; p2: number }) {
   return (
@@ -34,9 +36,14 @@ export function GameCard({ g }: { g: GameWithPred }) {
   const done = g.state === "post";
   const p = g.prediction;
   const evs = ((Array.isArray(g.events) ? g.events : []) as Ev[]).filter((e) => ["gol", "vermelho", "amarelo"].includes(e.type));
+  const [open, setOpen] = useState(false);
+  const clickable = (live || done) && !!g.source_event_id;
   const res = done && g.home_score != null && g.away_score != null ? (g.home_score > g.away_score ? "1" : g.home_score === g.away_score ? "X" : "2") : null;
   return (
-    <article className={`min-w-0 rounded-lg border bg-card p-4 ${live ? "border-live" : "border-border"}`}>
+    <article className={`min-w-0 rounded-lg border bg-card p-4 ${live ? "border-live" : "border-border"} ${clickable ? "cursor-pointer transition-colors hover:bg-secondary/40" : ""}`}
+      {...(clickable ? { role: "button", tabIndex: 0, "aria-label": `Ver estatísticas de ${g.home_name} x ${g.away_name}`,
+        onClick: (e: MouseEvent) => { if (!(e.target as HTMLElement).closest("details")) setOpen(true); },
+        onKeyDown: (e: KeyboardEvent) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setOpen(true); } } } : {})}>
       <div className="mb-3 flex items-center justify-between gap-2 text-xs text-muted-foreground">
         <span className="shrink-0 font-mono">JOGO {String(g.seq).padStart(2, "0")}</span>
         <span className="truncate">{g.league_name ?? ""}</span>
@@ -60,6 +67,7 @@ export function GameCard({ g }: { g: GameWithPred }) {
           ))}
         </ul>
       )}
+      {clickable && <p className="mt-2 text-xs font-semibold text-primary">Ver estatísticas →</p>}
       {g.venue && <p className="mt-2 truncate text-xs text-muted-foreground">📍 {g.venue}</p>}
       <div className="mt-3 border-t border-border pt-3">
         {p ? (
@@ -80,6 +88,7 @@ export function GameCard({ g }: { g: GameWithPred }) {
           </p>
         )}
       </div>
+      {clickable && g.source_event_id && <div onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}><MatchStatsDialog eventId={g.source_event_id} live={live} title={`${g.home_name} x ${g.away_name}`} open={open} onOpenChange={setOpen} /></div>}
     </article>
   );
 }

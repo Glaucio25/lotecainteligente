@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { getBrasileirao } from "@/lib/loteca/standings.functions";
 import { fmtTime } from "@/lib/loteca/format";
 
-const tableQuery = queryOptions({ queryKey: ["brasileirao"], queryFn: () => getBrasileirao(), staleTime: 300000, refetchInterval: 300000 });
+const tableQuery = queryOptions({ queryKey: ["brasileirao"], queryFn: () => getBrasileirao(), staleTime: 30000, refetchInterval: (q) => (q.state.data?.liveCount ? 30000 : 300000) });
 export const Route = createFileRoute("/brasileirao")({
   head: () => ({ meta: [
     { title: "Tabela do Brasileirão Série A – Loteca Inteligente" },
@@ -26,6 +26,7 @@ function Brasileirao() {
       <Button variant="secondary" onClick={() => { void refetch(); }} disabled={isFetching}><RefreshCw className={isFetching ? "animate-spin motion-reduce:animate-none" : ""} />Atualizar</Button>
     </div>
     <p className="mt-3 text-xs text-muted-foreground">Fonte: ESPN · Atualização: {fmtTime(data.updatedAt)}</p>
+    {data.liveCount > 0 && <p className="mt-3 flex items-center gap-2 text-sm font-semibold text-live"><span className="h-2 w-2 animate-pulse rounded-full bg-live motion-reduce:animate-none" />Tabela ao vivo: {data.liveCount} jogo(s) em andamento contando como se terminassem agora (vitória 3, empate 1). Atualiza a cada 30 s.</p>}
     {data.error && <p role="alert" className="mt-4 text-sm text-away">{data.error}</p>}
     <div className="mt-6 overflow-x-auto">
       <table className="w-full text-sm tabular-nums">
@@ -34,9 +35,9 @@ function Brasileirao() {
           <th scope="col" className="p-3 text-left">Pos.</th><th scope="col" className="p-3 text-left">Clube</th>
           {["PTS", "J", "V", "E", "D", "GP", "GC", "SG"].map((label) => <th scope="col" key={label} className="p-3 text-right">{label}</th>)}
         </tr></thead>
-        <tbody>{data.rows.map((team) => <tr key={team.id} className="border-b border-border hover:bg-secondary">
+        <tbody>{data.rows.map((team) => <tr key={team.id} className={`border-b border-border hover:bg-secondary ${team.live ? "bg-live/5" : ""}`}>
           <td className={`p-3 font-mono font-bold ${team.rank <= 4 ? "text-primary" : team.rank >= 17 ? "text-away" : "text-muted-foreground"}`}>{team.rank}</td>
-          <th scope="row" className="px-3 py-2 text-left font-medium"><div className="flex items-center gap-3 whitespace-nowrap">{team.logo && <img src={team.logo} alt="" className="h-7 w-7 object-contain" />}<span>{team.name}</span></div></th>
+          <th scope="row" className="px-3 py-2 text-left font-medium"><div className="flex items-center gap-3 whitespace-nowrap">{team.logo && <img src={team.logo} alt="" className="h-7 w-7 object-contain" />}<span>{team.name}</span>{team.live && <span className="rounded bg-live/15 px-1.5 py-0.5 font-mono text-xs text-live">AO VIVO {team.live.score} x {team.live.opponent}{team.live.delta ? ` ${team.live.delta > 0 ? "▲" : "▼"}${Math.abs(team.live.delta)}` : ""}</span>}</div></th>
           {[team.points, team.played, team.wins, team.draws, team.losses, team.goalsFor, team.goalsAgainst, team.goalDifference].map((value, i) => <td key={i} className={`p-3 text-right ${i === 0 ? "font-bold text-foreground" : "text-muted-foreground"}`}>{value}</td>)}
         </tr>)}</tbody>
       </table>
