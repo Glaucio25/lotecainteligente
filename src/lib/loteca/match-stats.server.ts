@@ -1,10 +1,4 @@
-export interface StatRow { label: string; home: string; away: string }
-export interface MatchEvent { minute: string; type: string; text: string; side: "home" | "away" | null }
-export interface MatchStats {
-  state: string; detail: string; clock: string;
-  homeName: string; awayName: string; homeScore: string; awayScore: string;
-  stats: StatRow[]; events: MatchEvent[]; updatedAt: string; error: string | null;
-}
+import type { MatchStats, MatchEvent } from "./match-stats";
 const LABELS: [string, string, boolean?][] = [
   ["possessionPct", "Posse de bola (%)"], ["totalShots", "Finalizações"], ["shotsOnTarget", "Chutes no gol"],
   ["blockedShots", "Chutes bloqueados"], ["wonCorners", "Escanteios"], ["offsides", "Impedimentos"],
@@ -24,8 +18,17 @@ function pt(t: string): string {
     .replace(/\bAssisted by\b/, "Assistência de").replace(/ converts the penalty/, " converte o pênalti");
 }
 const cache = new Map<string, { until: number; data: MatchStats }>();
+const pending = new Map<string, Promise<MatchStats>>();
 
 export async function matchStats(eventId: string): Promise<MatchStats> {
+  const running = pending.get(eventId);
+  if (running) return running;
+  const request = loadMatchStats(eventId).finally(() => pending.delete(eventId));
+  pending.set(eventId, request);
+  return request;
+}
+
+async function loadMatchStats(eventId: string): Promise<MatchStats> {
   const hit = cache.get(eventId);
   if (hit && hit.until > Date.now()) return hit.data;
   try {
@@ -54,7 +57,7 @@ export async function matchStats(eventId: string): Promise<MatchStats> {
       homeScore: String(home?.score ?? "-"), awayScore: String(away?.score ?? "-"),
       stats, events, updatedAt: new Date().toISOString(), error: null,
     };
-    cache.set(eventId, { until: Date.now() + (data.state === "in" ? 20000 : 600000), data });
+    cache.set(eventId, { until: Date.now() + (data.state === "in" ? 10000 : 600000), data });
     if (cache.size > 60) { const first = cache.keys().next().value; if (first) cache.delete(first); }
     return data;
   } catch (error) {

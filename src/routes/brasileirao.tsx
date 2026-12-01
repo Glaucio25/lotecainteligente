@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { getBrasileirao } from "@/lib/loteca/standings.functions";
 import { fmtTime } from "@/lib/loteca/format";
 
-const tableQuery = queryOptions({ queryKey: ["brasileirao"], queryFn: () => getBrasileirao(), staleTime: 30000, refetchInterval: (q) => (q.state.data?.liveCount ? 30000 : 300000) });
+const tableQuery = queryOptions({ queryKey: ["brasileirao"], queryFn: () => getBrasileirao(), staleTime: 10000, refetchInterval: 10000 });
 export const Route = createFileRoute("/brasileirao")({
   head: () => ({ meta: [
     { title: "Tabela do Brasileirão Série A – Loteca Inteligente" },
@@ -26,7 +26,7 @@ function Brasileirao() {
       <Button variant="secondary" onClick={() => { void refetch(); }} disabled={isFetching}><RefreshCw className={isFetching ? "animate-spin motion-reduce:animate-none" : ""} />Atualizar</Button>
     </div>
     <p className="mt-3 text-xs text-muted-foreground">Fonte: ESPN · Atualização: {fmtTime(data.updatedAt)}</p>
-    {data.liveCount > 0 && <p className="mt-3 flex items-center gap-2 text-sm font-semibold text-live"><span className="h-2 w-2 animate-pulse rounded-full bg-live motion-reduce:animate-none" />Tabela ao vivo: {data.liveCount} jogo(s) em andamento contando como se terminassem agora (vitória 3, empate 1). Atualiza a cada 30 s.</p>}
+    {data.liveCount > 0 && <p className="mt-3 flex items-center gap-2 text-sm font-semibold text-live"><span className="h-2 w-2 animate-pulse rounded-full bg-live motion-reduce:animate-none" />Tabela ao vivo: {data.liveCount} jogo(s) em andamento contando como se terminassem agora (vitória 3, empate 1). Consulta a cada 10 s, sujeita à atualização da fonte.</p>}
     {data.error && <p role="alert" className="mt-4 text-sm text-away">{data.error}</p>}
     <div className="mt-6 overflow-x-auto">
       <table className="w-full text-sm tabular-nums">

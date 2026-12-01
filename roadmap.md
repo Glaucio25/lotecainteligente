@@ -1,7 +1,6 @@
-# Conclusão
-- [ ] Desbloquear dados oficiais e prognósticos com consultas rápidas e cálculo paralelo.
-- [ ] Corrigir horários e concluir o fluxo de salvar e consultar volantes.
-- [ ] Verificar jogos reais, histórico, testes e telas em celular e computador.
-- [ ] Exibir Glaucio Veroneze como autor do projeto.
-- [ ] Revisar prognósticos com mando neutro, classificação e menor excesso de confiança, preservando palpites de jogos iniciados.
-- [ ] Adicionar aba com a tabela real do Brasileirão.
+# Melhorias solicitadas
+- [ ] Adicionar interpretação gratuita de estatísticas e lances com regras estatísticas, sem alterar prognósticos congelados.
+- [ ] AI Gateway não será ativado: proprietário recusou consumo de créditos; não há uso gratuito confirmado.
+- [ ] Priorizar a próxima programação oficial e permitir consultar concursos anteriores ainda não apurados.
+- [ ] Reduzir intervalos de placares e estatísticas preservando cache e limites das fontes gratuitas.
+- [ ] Verificar os fluxos, testes e telas em celular e computador.

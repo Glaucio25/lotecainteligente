@@ -26,7 +26,15 @@ export function applyLive(rows: Standing[], games: LiveGame[]): Standing[] {
 }
 
 const liveCache = new Map<string, { until: number; games: LiveGame[] }>();
+const livePending = new Map<string, Promise<LiveGame[]>>();
 async function liveGames(slug: string): Promise<LiveGame[]> {
+  const running = livePending.get(slug);
+  if (running) return running;
+  const request = loadLiveGames(slug).finally(() => livePending.delete(slug));
+  livePending.set(slug, request);
+  return request;
+}
+async function loadLiveGames(slug: string): Promise<LiveGame[]> {
   const c = liveCache.get(slug);
   if (c && c.until > Date.now()) return c.games;
   try {
@@ -42,7 +50,7 @@ async function liveGames(slug: string): Promise<LiveGame[]> {
       games.push({ homeId: String(h.team.id), awayId: String(a.team.id), homeName: h.team.shortDisplayName ?? h.team.displayName, awayName: a.team.shortDisplayName ?? a.team.displayName,
         homeScore: Number(h.score ?? 0), awayScore: Number(a.score ?? 0), clock: e.status?.type?.shortDetail ?? "" });
     }
-    liveCache.set(slug, { until: Date.now() + 30000, games });
+    liveCache.set(slug, { until: Date.now() + 10000, games });
     return games;
   } catch (error) { console.error("Jogos ao vivo", error); return c?.games ?? []; }
 }

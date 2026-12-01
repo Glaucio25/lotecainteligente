@@ -1,4 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
+import { z } from "zod";
 import type { Database } from "@/integrations/supabase/types";
 
 export type Game = Database["public"]["Tables"]["loteca_games"]["Row"];
@@ -6,13 +7,16 @@ export type Prediction = Database["public"]["Tables"]["predictions"]["Row"];
 export type Contest = Database["public"]["Tables"]["contests"]["Row"];
 export type GameWithPred = Game & { prediction: Prediction | null };
 
-async function loadDashboard() {
+async function loadDashboard(contestNumber?: number) {
   const { publicDb } = await import("./public-db.server");
   const db = publicDb();
-  const [{ data: contest }, { data: lastResult }] = await Promise.all([
-    db.from("contests").select("*").eq("status", "proximo").order("number", { ascending: false }).limit(1).maybeSingle(),
+  const [{ data: contests }, { data: lastResult }] = await Promise.all([
+    db.from("contests").select("*").order("number", { ascending: false }).limit(30),
     db.from("contests").select("*").eq("results_official", true).order("number", { ascending: false }).limit(1).maybeSingle(),
   ]);
+  const contest = contestNumber == null
+    ? (contests ?? []).find((c) => c.status === "proximo") ?? null
+    : (contests ?? []).find((c) => c.number === contestNumber) ?? null;
   const [{ data: games }, { data: preds }, { data: sync }] = await Promise.all([
     contest ? db.from("loteca_games").select("*").eq("contest", contest.number).order("seq") : Promise.resolve({ data: [] as Game[] }),
     contest ? db.from("predictions").select("*").eq("contest", contest.number) : Promise.resolve({ data: [] as Prediction[] }),
@@ -21,6 +25,7 @@ async function loadDashboard() {
   const pm = new Map((preds ?? []).map((p) => [p.seq, p]));
   return {
     contest: contest ?? null,
+    contests: contests ?? [],
     lastResult: lastResult ?? null,
     games: (games ?? []).map((g) => ({ ...g, prediction: pm.get(g.seq) ?? null })) as GameWithPred[],
     sync: { lastRun: sync?.last_run ?? null, lastOk: sync?.last_ok ?? null, lastError: sync?.last_error ? "Uma das fontes está temporariamente indisponível. Mantivemos os últimos dados recebidos." : null },
@@ -30,6 +35,9 @@ async function loadDashboard() {
 export type Dashboard = Awaited<ReturnType<typeof loadDashboard>>;
 
 export const getDashboard = createServerFn({ method: "GET" }).handler(() => loadDashboard());
+export const getContestDashboard = createServerFn({ method: "GET" })
+  .inputValidator((input) => z.object({ contest: z.number().int().positive() }).parse(input))
+  .handler(({ data }) => loadDashboard(data.contest));
 export const refreshDashboard = createServerFn({ method: "POST" }).handler(async () => {
   // Fixed, rate-limited ingestion of public sources only; no caller-selected writes.
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");

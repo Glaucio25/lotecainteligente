@@ -37,7 +37,7 @@ export function GameCard({ g }: { g: GameWithPred }) {
   const p = g.prediction;
   const evs = ((Array.isArray(g.events) ? g.events : []) as Ev[]).filter((e) => ["gol", "vermelho", "amarelo"].includes(e.type));
   const [open, setOpen] = useState(false);
-  const clickable = (live || done) && !!g.source_event_id;
+  const clickable = !!g.source_event_id && g.match_status === "validado";
   const res = done && g.home_score != null && g.away_score != null ? (g.home_score > g.away_score ? "1" : g.home_score === g.away_score ? "X" : "2") : null;
   return (
     <article className={`min-w-0 rounded-lg border bg-card p-4 ${live ? "border-live" : "border-border"} ${clickable ? "cursor-pointer transition-colors hover:bg-secondary/40" : ""}`}
@@ -67,7 +67,7 @@ export function GameCard({ g }: { g: GameWithPred }) {
           ))}
         </ul>
       )}
-      {clickable && <p className="mt-2 text-xs font-semibold text-primary">Ver estatísticas →</p>}
+      {clickable && <p className="mt-2 text-xs font-semibold text-primary">Estatísticas e análise →</p>}
       {g.venue && <p className="mt-2 truncate text-xs text-muted-foreground">📍 {g.venue}</p>}
       <div className="mt-3 border-t border-border pt-3">
         {p ? (
@@ -88,7 +88,7 @@ export function GameCard({ g }: { g: GameWithPred }) {
           </p>
         )}
       </div>
-      {clickable && g.source_event_id && <div onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}><MatchStatsDialog eventId={g.source_event_id} live={live} title={`${g.home_name} x ${g.away_name}`} open={open} onOpenChange={setOpen} /></div>}
+      {clickable && g.source_event_id && <div onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}><MatchStatsDialog eventId={g.source_event_id} live={live} title={`${g.home_name} x ${g.away_name}`} prediction={p} open={open} onOpenChange={setOpen} /></div>}
     </article>
   );
 }

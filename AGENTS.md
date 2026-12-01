@@ -35,6 +35,9 @@ use the editor.
 - Format match/update timestamps explicitly in America/Sao_Paulo to keep SSR and browser displays identical.
 - Share a five-minute standings cache between predictions and the league table; neutral-site context travels in the game's JSON events.
 - Freeze predictions for live/finished fixtures; model revisions apply only before kickoff and never rewrite errors into wins.
-- Match stats come from ESPN summary via `getMatchStats`, cached 20s live / 10min finished, fetched only when a card dialog opens — keeps provider load per opened game, not per visitor.
-- Brasileirão table applies in-progress games provisionally (`applyLive`: 3/1/0) over cached standings; live scoreboard cached 30s.
+- Match stats come from ESPN summary via `getMatchStats`, cached 10s live / 10min finished, with in-flight request deduplication and fetching only when a card dialog opens — avoids duplicate provider calls.
+- Brasileirão table applies in-progress games provisionally (`applyLive`: 3/1/0) over cached standings; live scoreboard cached 10s with in-flight request deduplication — reduces delay without fetching per visitor.
 - Contests stay `official_published` once 14 games are stored, because Caixa removes the programação after games are played.
+- Prefer a complete newer Caixa schedule over the previous result's next-contest field; check every minute after the round ends and retain previous pending contests in scoreboard sync — new schedules must not hide older live games.
+- Selected-contest dashboard reads use the publishable client and separate query keys from the automatic next-contest dashboard — refreshing must not overwrite the visitor's selected contest.
+- Match interpretation lives in a client-safe fixed-rule module fed only by published statistics and events; it never writes probabilities or predictions — observed match information must not rewrite historical prognostics.

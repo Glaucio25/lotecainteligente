@@ -1,7 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { queryOptions, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { queryOptions, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { getDashboard, refreshDashboard } from "@/lib/loteca/api.functions";
+import { getContestDashboard, getDashboard, refreshDashboard } from "@/lib/loteca/api.functions";
+import { LIVE_POLL_MS } from "@/lib/loteca/update-policy";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { GameCard } from "@/components/loteca/GameCard";
 import { fmtDate, fmtMoney, fmtTime } from "@/lib/loteca/format";
 import { Button } from "@/components/ui/button";
@@ -12,8 +14,8 @@ import { RefreshCw } from "lucide-react";
 export const dashboardQuery = queryOptions({
   queryKey: ["dashboard"],
   queryFn: () => getDashboard(),
-  staleTime: 30_000,
-  refetchInterval: (q) => (q.state.data?.games.some((g) => !g.prediction && g.state === "pre") ? 15_000 : q.state.data?.games.some((g) => g.state === "in") ? 30_000 : 300_000),
+  staleTime: LIVE_POLL_MS,
+  refetchInterval: (q) => (q.state.data?.games.some((g) => g.state === "in") ? LIVE_POLL_MS : q.state.data?.games.some((g) => !g.prediction && g.state === "pre") ? 15_000 : 60_000),
 });
 
 export const Route = createFileRoute("/")({
@@ -32,35 +34,54 @@ export const Route = createFileRoute("/")({
 });
 
 function Index() {
-  const { data } = useSuspenseQuery(dashboardQuery);
+  const { data: latestData } = useSuspenseQuery(dashboardQuery);
+  const [selected, setSelected] = useState<number | null>(null);
+  const previous = useQuery({ queryKey: ["contest-dashboard", selected], queryFn: () => getContestDashboard({ data: { contest: selected ?? 1 } }), enabled: selected != null, staleTime: LIVE_POLL_MS, refetchInterval: LIVE_POLL_MS });
+  const data = selected == null ? latestData : previous.data;
   const qc = useQueryClient();
   const [busy, setBusy] = useState(false);
   const refreshFn = useServerFn(refreshDashboard);
-  const live = data.games.filter((g) => g.state === "in").length;
+  const live = data?.games.filter((g) => g.state === "in").length ?? 0;
+  const anyLive = live > 0 || latestData.games.some((g) => g.state === "in");
   useEffect(() => {
     let active = true;
+    let running = false;
     const update = async () => {
+      if (running) return;
+      running = true;
       try {
         const result = await refreshFn();
         if (active) qc.setQueryData(["dashboard"], result);
       } catch { /* cached data remains available */ }
+      finally { running = false; }
     };
     void update();
-    const timer = setInterval(() => { void update(); }, live ? 30_000 : 60_000);
-    return () => { active = false; clearInterval(timer); };
-  }, [qc, refreshFn, live]);
-  const c = data.contest;
+    const timer = setInterval(() => { if (document.visibilityState === "visible") void update(); }, anyLive ? LIVE_POLL_MS : 60_000);
+    const onFocus = () => { void update(); };
+    window.addEventListener("focus", onFocus);
+    return () => { active = false; clearInterval(timer); window.removeEventListener("focus", onFocus); };
+  }, [qc, refreshFn, anyLive]);
+  const c = data?.contest;
   const refresh = async () => {
     setBusy(true);
-    try { qc.setQueryData(["dashboard"], await refreshFn()); }
+    try { qc.setQueryData(["dashboard"], await refreshFn()); if (selected != null) await previous.refetch(); }
     catch { toast.error("Não foi possível atualizar agora. Tente novamente em instantes."); }
     finally { setBusy(false); }
   };
   return (
     <div className="mx-auto max-w-6xl px-4 py-8">
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <Select value={selected == null ? "latest" : String(selected)} onValueChange={(v) => setSelected(v === "latest" ? null : Number(v))}>
+          <SelectTrigger aria-label="Selecionar concurso" className="w-full sm:w-72"><SelectValue /></SelectTrigger>
+          <SelectContent><SelectItem value="latest">Próxima Loteca</SelectItem>{latestData.contests.filter((contest) => contest.number !== latestData.contest?.number).map((contest) => <SelectItem key={contest.number} value={String(contest.number)}>Loteca #{contest.number}{contest.results_official ? " · resultado oficial" : " · aguardando apuração"}</SelectItem>)}</SelectContent>
+        </Select>
+        {selected != null && <Button variant="outline" onClick={() => setSelected(null)}>Voltar à próxima Loteca</Button>}
+      </div>
+      {previous.isError && selected != null && <p role="alert" className="mb-4 text-sm text-away">Não foi possível consultar este concurso. Tente atualizar.</p>}
+      {!data ? <p className="py-8 text-muted-foreground">Carregando concurso…</p> : <>
       <section className="mb-8 grid gap-6 md:grid-cols-[2fr_1fr]">
         <div>
-          <p className="font-mono text-xs uppercase tracking-widest text-primary">Próximo concurso</p>
+          <p className="font-mono text-xs uppercase tracking-widest text-primary">{selected == null ? "Próximo concurso" : c?.results_official ? "Concurso anterior · resultado oficial" : "Concurso anterior · aguardando apuração"}</p>
           <h1 className="font-display text-6xl font-bold uppercase leading-none md:text-7xl">
             Loteca {c ? <span className="text-primary">#{c.number}</span> : "—"}
           </h1>
@@ -81,7 +102,7 @@ function Index() {
           <p className="mt-3 text-muted-foreground">Última atualização: {fmtTime(data.sync.lastOk)}</p>
           <p className="mt-2 font-mono text-xs text-primary">{data.games.filter((g) => !!g.prediction).length} de {data.games.length || 14} prognósticos disponíveis</p>
           {data.sync.lastError && <p className="mt-2 text-xs text-away">Aviso: {data.sync.lastError}</p>}
-          <p className="mt-3 text-xs text-muted-foreground">Dados oficiais da Caixa; placares de fonte pública gratuita. Atualização automática a cada 30 s com jogos ao vivo (1–5 min fora disso). Toque num jogo ao vivo ou encerrado para ver as estatísticas.</p>
+          <p className="mt-3 text-xs text-muted-foreground">Fonte: Caixa e ESPN · Consulta ao vivo a cada 10 s, sujeita ao atraso da fonte; não é instantânea.</p>
         </aside>
       </section>
 
@@ -96,6 +117,7 @@ function Index() {
         </div>
       )}
       <p className="mt-8 text-center text-xs text-muted-foreground">Prognósticos são estimativas estatísticas, sem garantia de acerto. Jogue com responsabilidade. Proibido para menores de 18 anos.</p>
+      </>}
     </div>
   );
 }

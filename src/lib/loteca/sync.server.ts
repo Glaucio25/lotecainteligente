@@ -4,6 +4,7 @@ import { brDate, findMatch, type Candidate } from "./match";
 import { MODEL_VERSION, predict, resultFromScore, type MatchRec } from "./model";
 import { mapConcurrent } from "./async";
 import { standings } from "./standings.server";
+import { caixaCheckSeconds, LIVE_SOURCE_SECONDS, nextContestNumber } from "./update-policy";
 
 type DB = SupabaseClient<Database>;
 const CAIXA = "https://servicebus2.caixa.gov.br/portaldeloterias/api/loteca";
@@ -32,30 +33,42 @@ async function log(db: DB, source: string, ok: boolean, message: string) {
   await db.from("sync_log").insert({ source, ok, message: message.slice(0, 500) });
 }
 
-/** Intervalo adaptativo: 30s com jogo ao vivo, 60s perto do início/próximo, 5 min em dia de jogo, 30 min fora disso. */
+/** Cache centralizado, com consultas mais frequentes durante jogos e entre concursos. */
 export async function syncInterval(db: DB): Promise<number> {
   const now = Date.now();
-  const { data } = await db.from("loteca_games").select("state,kickoff,game_date").order("contest", { ascending: false }).limit(28);
+  const { data } = await db.from("loteca_games").select("contest,state,kickoff,game_date").order("contest", { ascending: false }).limit(28);
   const rows = data ?? [];
-  if (rows.some((g) => g.state === "in")) return 30;
+  if (rows.some((g) => g.state === "in")) return LIVE_SOURCE_SECONDS;
   if (rows.some((g) => g.kickoff && Math.abs(new Date(g.kickoff).getTime() - now) < 3 * 3600e3 && g.state !== "post")) return 60;
+  const recentRound = rows.filter((g) => g.contest === rows[0]?.contest);
+  if (recentRound.length === 14 && recentRound.every((g) => g.state === "post")) return 60;
   const today = brDate(new Date().toISOString());
   if (rows.some((g) => g.game_date === today)) return 300;
   return 1800;
 }
 
-export async function maybeSync(db: DB, force = false) {
-  const interval = force ? 30 : await syncInterval(db);
+let runningSync: Promise<boolean> | null = null;
+export async function maybeSync(db: DB, force = false): Promise<boolean> {
+  if (runningSync) return runningSync;
+  const request = performSync(db, force).finally(() => { runningSync = null; });
+  runningSync = request;
+  return request;
+}
+
+async function performSync(db: DB, force: boolean) {
+  const interval = force ? LIVE_SOURCE_SECONDS : await syncInterval(db);
   const { data: claimed } = await db.rpc("try_claim_sync", { _key: "main", _min_seconds: interval });
   if (!claimed) return false;
   const errors: string[] = [];
   const [{ data: official }, { data: latest }] = await Promise.all([
-    db.from("contests").select("updated_at").eq("status", "proximo").order("number", { ascending: false }).limit(1).maybeSingle(),
+    db.from("contests").select("number,updated_at").eq("status", "proximo").order("number", { ascending: false }).limit(1).maybeSingle(),
     db.from("sync_log").select("created_at").eq("source", "caixa").order("created_at", { ascending: false }).limit(1).maybeSingle(),
   ]);
   const lastCaixa = latest?.created_at ?? official?.updated_at;
+  const { data: roundGames } = official ? await db.from("loteca_games").select("state,official_result").eq("contest", official.number) : { data: [] };
+  const roundEnded = (roundGames?.length ?? 0) === 14 && (roundGames ?? []).every((g) => g.state === "post" || g.official_result != null);
   // Official schedule changes slowly; do not retry a blocked source every live tick.
-  if (!lastCaixa || Date.now() - new Date(lastCaixa).getTime() > 30 * 60e3) {
+  if (!lastCaixa || Date.now() - new Date(lastCaixa).getTime() > caixaCheckSeconds(roundEnded) * 1000) {
     try { await syncCaixa(db); await log(db, "caixa", true, "ok"); }
     catch (e) { errors.push(`Caixa: ${(e as Error).message}`); await log(db, "caixa", false, (e as Error).message); }
   }
@@ -107,9 +120,9 @@ async function syncCaixa(db: DB) {
 
   const prog = await getJson(`${CAIXA}/programacao`);
   const p = Array.isArray(prog) ? prog[0] : prog;
-  const nextNum: number = last.numeroConcursoProximo;
   const progNum: number | undefined = p?.nuConcurso ?? p?.listaJogos?.[0]?.nuConcurso;
-  const published = !!(progNum && progNum === nextNum && p.listaJogos?.length);
+  const nextNum = nextContestNumber(Number(last.numero), Number(last.numeroConcursoProximo), progNum == null ? undefined : Number(progNum), p?.listaJogos?.length ?? 0);
+  const published = !!(progNum && Number(progNum) === nextNum && p.listaJogos?.length === 14);
   // Depois que a Caixa tira a programação do ar (jogos já disputados), mantém os 14 jogos visíveis até a apuração.
   const { count: stored } = await db.from("loteca_games").select("seq", { count: "exact", head: true }).eq("contest", nextNum);
   const keep = !published && (stored ?? 0) >= 14;
@@ -161,9 +174,9 @@ function parseEvent(e: any) {
 }
 
 async function syncSports(db: DB) {
-  const { data: next } = await db.from("contests").select("number").eq("status", "proximo").order("number", { ascending: false }).limit(1).maybeSingle();
-  if (!next) return;
-  const { data: games } = await db.from("loteca_games").select("*").eq("contest", next.number);
+  const { data: contests } = await db.from("contests").select("number").eq("results_official", false).order("number", { ascending: false }).limit(3);
+  if (!contests?.length) return;
+  const { data: games } = await db.from("loteca_games").select("*").in("contest", contests.map((c) => c.number));
   if (!games?.length) return;
   // Uma requisição por data (cobre todos os campeonatos) – não por jogo nem por visitante
   const dates = new Set<string>();
