@@ -61,14 +61,14 @@ async function performSync(db: DB, force: boolean) {
   if (!claimed) return false;
   const errors: string[] = [];
   const [{ data: official }, { data: latest }] = await Promise.all([
-    db.from("contests").select("number,updated_at").eq("status", "proximo").order("number", { ascending: false }).limit(1).maybeSingle(),
+    db.from("contests").select("number,updated_at,official_published").order("number", { ascending: false }).limit(1).maybeSingle(),
     db.from("sync_log").select("created_at").eq("source", "caixa").order("created_at", { ascending: false }).limit(1).maybeSingle(),
   ]);
   const lastCaixa = latest?.created_at ?? official?.updated_at;
   const { data: roundGames } = official ? await db.from("loteca_games").select("state,official_result").eq("contest", official.number) : { data: [] };
   const roundEnded = (roundGames?.length ?? 0) === 14 && (roundGames ?? []).every((g) => g.state === "post" || g.official_result != null);
   // Official schedule changes slowly; do not retry a blocked source every live tick.
-  if (!lastCaixa || Date.now() - new Date(lastCaixa).getTime() > caixaCheckSeconds(roundEnded) * 1000) {
+  if (!lastCaixa || Date.now() - new Date(lastCaixa).getTime() > caixaCheckSeconds(roundEnded || !official?.official_published) * 1000) {
     try { await syncCaixa(db); await log(db, "caixa", true, "ok"); }
     catch (e) { errors.push(`Caixa: ${(e as Error).message}`); await log(db, "caixa", false, (e as Error).message); }
   }
@@ -108,34 +108,35 @@ async function saveResultContest(db: DB, r: any) {
 }
 
 async function syncCaixa(db: DB) {
-  const last = await getJson(CAIXA);
-  await saveResultContest(db, last);
+  // The schedule must not wait for or depend on availability of the results endpoint.
+  const [result, schedule] = await Promise.allSettled([getJson(CAIXA), getJson(`${CAIXA}/programacao`)]);
+  const last = result.status === "fulfilled" ? result.value : null;
+  const { data: previousResult } = await db.from("contests").select("number").eq("results_official", true).order("number", { ascending: false }).limit(1).maybeSingle();
+  if (last) await saveResultContest(db, last);
 
   // Histórico: completa até 8 concursos anteriores (1 por sincronização)
-  const { data: hist } = await db.from("contests").select("number").eq("results_official", true).order("number");
-  const have = new Set((hist ?? []).map((h) => h.number));
-  for (let n = last.numero - 1; n > last.numero - 9; n--) {
-    if (!have.has(n)) { try { await saveResultContest(db, await getJson(`${CAIXA}/${n}`)); } catch { /* tenta depois */ } break; }
-  }
-
-  const prog = await getJson(`${CAIXA}/programacao`);
+  if (schedule.status === "rejected") throw schedule.reason;
+  const prog = schedule.value;
   const p = Array.isArray(prog) ? prog[0] : prog;
   const progNum: number | undefined = p?.nuConcurso ?? p?.listaJogos?.[0]?.nuConcurso;
-  const nextNum = nextContestNumber(Number(last.numero), Number(last.numeroConcursoProximo), progNum == null ? undefined : Number(progNum), p?.listaJogos?.length ?? 0);
+  const lastNumber = Number(last?.numero ?? previousResult?.number ?? 0);
+  const announcedNext = Number(last?.numeroConcursoProximo ?? 0);
+  const nextNum = nextContestNumber(lastNumber, announcedNext, progNum == null ? undefined : Number(progNum), p?.listaJogos?.length ?? 0);
+  if (!Number.isInteger(nextNum) || nextNum <= lastNumber) throw new Error("Programação oficial não confirmada nesta consulta.");
   const published = !!(progNum && Number(progNum) === nextNum && p.listaJogos?.length === 14);
   // Depois que a Caixa tira a programação do ar (jogos já disputados), mantém os 14 jogos visíveis até a apuração.
   const { count: stored } = await db.from("loteca_games").select("seq", { count: "exact", head: true }).eq("contest", nextNum);
   const keep = !published && (stored ?? 0) >= 14;
   await db.from("contests").upsert({
     number: nextNum,
-    draw_date: brToIso(p?.dataProximoConcurso) ?? brToIso(last.dataProximoConcurso),
+    draw_date: brToIso(p?.dataProximoConcurso) ?? brToIso(last?.dataProximoConcurso),
     ...(keep ? {} : {
       bet_start: published ? brToIso(p.dataInicioApostas) : null,
       bet_end: published ? brToIso(p.dataFimApostas) : null,
       games_start: published ? brToIso(p.dataInicioRealizacaoJogos) : null,
       games_end: published ? brToIso(p.dataFimRealizacaoJogos) : null,
     }),
-    estimated_prize: last.valorEstimadoProximoConcurso ?? null,
+    ...(last?.valorEstimadoProximoConcurso != null ? { estimated_prize: last.valorEstimadoProximoConcurso } : {}),
     status: "proximo", official_published: published || keep, updated_at: new Date().toISOString(),
   });
   if (!published) return;
@@ -146,6 +147,14 @@ async function syncCaixa(db: DB) {
     else if (ex.home_name !== row.home_name || ex.away_name !== row.away_name || ex.game_date !== row.game_date) {
       // confronto alterado pela Caixa: refaz associação
       await db.from("loteca_games").update({ ...row, match_status: "pendente", source_event_id: null }).eq("contest", nextNum).eq("seq", g.nuSequencial);
+    }
+  }
+  // Backfill only after the next schedule is safely stored, never ahead of it.
+  if (last) {
+    const { data: hist } = await db.from("contests").select("number").eq("results_official", true).order("number");
+    const have = new Set((hist ?? []).map((h) => h.number));
+    for (let n = last.numero - 1; n > last.numero - 9; n--) {
+      if (!have.has(n)) { try { await saveResultContest(db, await getJson(`${CAIXA}/${n}`)); } catch { /* tenta depois */ } break; }
     }
   }
 }

@@ -41,3 +41,5 @@ use the editor.
 - Prefer a complete newer Caixa schedule over the previous result's next-contest field; check every minute after the round ends and retain previous pending contests in scoreboard sync — new schedules must not hide older live games.
 - Selected-contest dashboard reads use the publishable client and separate query keys from the automatic next-contest dashboard — refreshing must not overwrite the visitor's selected contest.
 - Match interpretation lives in a client-safe fixed-rule module fed only by published statistics and events; it never writes probabilities or predictions — observed match information must not rewrite historical prognostics.
+- Fetch Caixa results and schedule independently and store the schedule before backfilling history — a results outage must not block the next contest.
+- A managed minute-by-minute HTTP callback uses the generated cron authenticator and the same fixed-source sync lock as visitor refreshes — contest discovery must work without an open browser.

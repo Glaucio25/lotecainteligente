@@ -108,8 +108,8 @@ function Index() {
 
       {!c?.official_published || data.games.length === 0 ? (
         <div className="rounded-lg border border-dashed border-border p-10 text-center">
-          <h2 className="font-display text-3xl uppercase">Programação ainda não publicada</h2>
-          <p className="mt-2 text-muted-foreground">A Caixa ainda não divulgou os 14 jogos do concurso {c?.number ?? ""}. Assim que sair, eles aparecem aqui.</p>
+          <h2 className="font-display text-3xl uppercase">Programação não confirmada nesta consulta</h2>
+          <p className="mt-2 text-muted-foreground">Ainda não recebemos os 14 jogos do concurso {c?.number ?? ""}. Isso pode ser uma falha de acesso à fonte, não significa que a Caixa ainda não publicou. Mantemos os concursos anteriores disponíveis e tentamos novamente automaticamente.</p>
         </div>
       ) : (
         <div className="grid gap-4 md:grid-cols-2">
