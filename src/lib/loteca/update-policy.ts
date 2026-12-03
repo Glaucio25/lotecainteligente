@@ -1,5 +1,5 @@
-export const LIVE_POLL_MS = 10_000;
-export const LIVE_SOURCE_SECONDS = 10;
+export const LIVE_POLL_MS = 3_000;
+export const LIVE_SOURCE_SECONDS = 3;
 
 /** Only an official, complete schedule may advance the contest. */
 export function nextContestNumber(lastNumber: number, announcedNext: number, scheduleNumber: number | undefined, games: number): number {

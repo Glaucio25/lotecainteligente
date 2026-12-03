@@ -1,4 +1,7 @@
 # Melhorias solicitadas
+- [x] Avisar na tela e tocar um som quando um gol novo for detectado no concurso aberto.
+- [x] Reduzir a espera do placar ao vivo sem consultas duplicadas nem prometer resposta instantânea da fonte.
+- [x] Testar detecção de gols, ativação do áudio e atualização ao vivo no celular e no computador.
 - [x] Adicionar interpretação gratuita de estatísticas e lances com regras estatísticas, sem alterar prognósticos congelados.
 - [x] AI Gateway não será ativado: proprietário recusou consumo de créditos; não há uso gratuito confirmado.
 - [x] Priorizar a próxima programação oficial e permitir consultar concursos anteriores ainda não apurados.

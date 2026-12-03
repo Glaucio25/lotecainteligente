@@ -1,5 +1,10 @@
 import { expect, it } from "vitest";
-import { caixaCheckSeconds, nextContestNumber } from "./update-policy";
+import { caixaCheckSeconds, LIVE_POLL_MS, LIVE_SOURCE_SECONDS, nextContestNumber } from "./update-policy";
+
+it("polls the visible contest and central source every three seconds during live games", () => {
+  expect(LIVE_POLL_MS).toBe(3000);
+  expect(LIVE_SOURCE_SECONDS).toBe(3);
+});
 
 it("advances to the next official schedule even before the previous result is published", () => {
   expect(nextContestNumber(1284, 1285, 1286, 14)).toBe(1286);

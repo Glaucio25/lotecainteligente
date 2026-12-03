@@ -5,6 +5,7 @@ import { getContestDashboard, getDashboard, refreshDashboard } from "@/lib/lotec
 import { LIVE_POLL_MS } from "@/lib/loteca/update-policy";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { GameCard } from "@/components/loteca/GameCard";
+import { GoalAlerts } from "@/components/loteca/GoalAlerts";
 import { fmtDate, fmtMoney, fmtTime } from "@/lib/loteca/format";
 import { Button } from "@/components/ui/button";
 import { useServerFn } from "@tanstack/react-start";
@@ -15,7 +16,9 @@ export const dashboardQuery = queryOptions({
   queryKey: ["dashboard"],
   queryFn: () => getDashboard(),
   staleTime: LIVE_POLL_MS,
-  refetchInterval: (q) => (q.state.data?.games.some((g) => g.state === "in") ? LIVE_POLL_MS : q.state.data?.games.some((g) => !g.prediction && g.state === "pre") ? 15_000 : 60_000),
+  // O ciclo abaixo já atualiza e grava estes dados; evitar uma segunda consulta simultânea.
+  refetchInterval: false,
+  refetchOnWindowFocus: false,
 });
 
 export const Route = createFileRoute("/")({
@@ -36,13 +39,21 @@ export const Route = createFileRoute("/")({
 function Index() {
   const { data: latestData } = useSuspenseQuery(dashboardQuery);
   const [selected, setSelected] = useState<number | null>(null);
-  const previous = useQuery({ queryKey: ["contest-dashboard", selected], queryFn: () => getContestDashboard({ data: { contest: selected ?? 1 } }), enabled: selected != null, staleTime: LIVE_POLL_MS, refetchInterval: LIVE_POLL_MS });
+  const previous = useQuery({
+    queryKey: ["contest-dashboard", selected],
+    queryFn: () => getContestDashboard({ data: { contest: selected ?? 1 } }),
+    enabled: selected != null,
+    staleTime: LIVE_POLL_MS,
+    refetchInterval: (query) => query.state.data?.games.some((g) => g.state === "in") ? LIVE_POLL_MS : 60_000,
+    refetchOnWindowFocus: false,
+  });
   const data = selected == null ? latestData : previous.data;
   const qc = useQueryClient();
   const [busy, setBusy] = useState(false);
   const refreshFn = useServerFn(refreshDashboard);
   const live = data?.games.filter((g) => g.state === "in").length ?? 0;
   const anyLive = live > 0 || latestData.games.some((g) => g.state === "in");
+  const pollMs = anyLive ? LIVE_POLL_MS : latestData.games.some((g) => !g.prediction && g.state === "pre") ? 15_000 : 60_000;
   useEffect(() => {
     let active = true;
     let running = false;
@@ -56,11 +67,11 @@ function Index() {
       finally { running = false; }
     };
     void update();
-    const timer = setInterval(() => { if (document.visibilityState === "visible") void update(); }, anyLive ? LIVE_POLL_MS : 60_000);
+    const timer = setInterval(() => { if (document.visibilityState === "visible") void update(); }, pollMs);
     const onFocus = () => { void update(); };
     window.addEventListener("focus", onFocus);
     return () => { active = false; clearInterval(timer); window.removeEventListener("focus", onFocus); };
-  }, [qc, refreshFn, anyLive]);
+  }, [qc, refreshFn, pollMs]);
   const c = data?.contest;
   const refresh = async () => {
     setBusy(true);
@@ -102,9 +113,11 @@ function Index() {
           <p className="mt-3 text-muted-foreground">Última atualização: {fmtTime(data.sync.lastOk)}</p>
           <p className="mt-2 font-mono text-xs text-primary">{data.games.filter((g) => !!g.prediction).length} de {data.games.length || 14} prognósticos disponíveis</p>
           {data.sync.lastError && <p className="mt-2 text-xs text-away">Aviso: {data.sync.lastError}</p>}
-          <p className="mt-3 text-xs text-muted-foreground">Fonte: Caixa e ESPN · Consulta ao vivo a cada 10 s, sujeita ao atraso da fonte; não é instantânea.</p>
+          <p className="mt-3 text-xs text-muted-foreground">Fonte: Caixa e ESPN · Consulta ao vivo a cada {LIVE_POLL_MS / 1000} s, sujeita ao atraso da fonte; não é instantânea.</p>
         </aside>
       </section>
+
+      <GoalAlerts games={data.games} contest={c?.number ?? null} />
 
       {!c?.official_published || data.games.length === 0 ? (
         <div className="rounded-lg border border-dashed border-border p-10 text-center">
