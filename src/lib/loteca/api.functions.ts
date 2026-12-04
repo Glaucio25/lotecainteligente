@@ -20,7 +20,7 @@ async function loadDashboard(contestNumber?: number) {
   const [{ data: games }, { data: preds }, { data: sync }] = await Promise.all([
     contest ? db.from("loteca_games").select("*").eq("contest", contest.number).order("seq") : Promise.resolve({ data: [] as Game[] }),
     contest ? db.from("predictions").select("*").eq("contest", contest.number) : Promise.resolve({ data: [] as Prediction[] }),
-    db.from("sync_state").select("*").eq("key", "main").maybeSingle(),
+    import("@/integrations/supabase/client.server").then(({ supabaseAdmin }) => supabaseAdmin.from("sync_state").select("last_run,last_ok,last_error").eq("key", "main").maybeSingle()),
   ]);
   const pm = new Map((preds ?? []).map((p) => [p.seq, p]));
   return {

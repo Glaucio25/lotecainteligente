@@ -28,6 +28,7 @@ export type Database = {
           status: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           bet_end?: string | null
           bet_start?: string | null
@@ -65,7 +66,7 @@ export type Database = {
           away_team_id: string | null
           clock: string | null
           contest: number
-          events: Json
+          events: NonNullable<Json>
           game_date: string | null
           home_full: string | null
           home_logo: string | null
@@ -90,6 +91,7 @@ export type Database = {
           updated_at: string
           venue: string | null
         }
+        ComputedFields: never
         Insert: {
           away_full?: string | null
           away_logo?: string | null
@@ -98,7 +100,7 @@ export type Database = {
           away_team_id?: string | null
           clock?: string | null
           contest: number
-          events?: Json
+          events?: NonNullable<Json>
           game_date?: string | null
           home_full?: string | null
           home_logo?: string | null
@@ -131,7 +133,7 @@ export type Database = {
           away_team_id?: string | null
           clock?: string | null
           contest?: number
-          events?: Json
+          events?: NonNullable<Json>
           game_date?: string | null
           home_full?: string | null
           home_logo?: string | null
@@ -172,7 +174,7 @@ export type Database = {
           confidence: string
           contest: number
           explanation: string | null
-          factors: Json
+          factors: NonNullable<Json>
           generated_at: string
           kickoff: string | null
           lambda_away: number | null
@@ -185,12 +187,13 @@ export type Database = {
           seq: number
           top_pick: string
         }
+        ComputedFields: never
         Insert: {
           complete?: boolean
           confidence: string
           contest: number
           explanation?: string | null
-          factors?: Json
+          factors?: NonNullable<Json>
           generated_at?: string
           kickoff?: string | null
           lambda_away?: number | null
@@ -208,7 +211,7 @@ export type Database = {
           confidence?: string
           contest?: number
           explanation?: string | null
-          factors?: Json
+          factors?: NonNullable<Json>
           generated_at?: string
           kickoff?: string | null
           lambda_away?: number | null
@@ -239,6 +242,7 @@ export type Database = {
           ok: boolean
           source: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: number
@@ -264,6 +268,7 @@ export type Database = {
           requests_day: string | null
           requests_today: number
         }
+        ComputedFields: never
         Insert: {
           key: string
           last_error?: string | null
@@ -291,10 +296,11 @@ export type Database = {
           device_id: string
           doubles: number
           id: string
-          picks: Json
+          picks: NonNullable<Json>
           strategy: string
           triples: number
         }
+        ComputedFields: never
         Insert: {
           combinations: number
           contest: number
@@ -303,7 +309,7 @@ export type Database = {
           device_id: string
           doubles: number
           id?: string
-          picks: Json
+          picks: NonNullable<Json>
           strategy: string
           triples: number
         }
@@ -315,7 +321,7 @@ export type Database = {
           device_id?: string
           doubles?: number
           id?: string
-          picks?: Json
+          picks?: NonNullable<Json>
           strategy?: string
           triples?: number
         }
