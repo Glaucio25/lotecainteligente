@@ -168,6 +168,31 @@ export type Database = {
           },
         ]
       }
+      lotofacil_draws: {
+        Row: {
+          draw_date: string | null
+          number: number
+          numbers: number[]
+          prizes: NonNullable<Json>
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          draw_date?: string | null
+          number: number
+          numbers: number[]
+          prizes?: NonNullable<Json>
+          updated_at?: string
+        }
+        Update: {
+          draw_date?: string | null
+          number?: number
+          numbers?: number[]
+          prizes?: NonNullable<Json>
+          updated_at?: string
+        }
+        Relationships: []
+      }
       predictions: {
         Row: {
           complete: boolean

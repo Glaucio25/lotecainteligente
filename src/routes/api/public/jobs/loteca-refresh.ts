@@ -11,6 +11,8 @@ export const Route = createFileRoute("/api/public/jobs/loteca-refresh")({
         const { maybeSync } = await import("@/lib/loteca/sync.server");
         try {
           const updated = await maybeSync(supabaseAdmin);
+          const { syncLotofacil } = await import("@/lib/lotofacil/lotofacil.server");
+          await syncLotofacil(supabaseAdmin).catch((e) => console.error("Atualização Lotofácil", e));
           return Response.json({ updated }, { headers: { "Cache-Control": "no-store" } });
         } catch (error) {
           console.error("Atualização automática Loteca", error);

@@ -127,7 +127,7 @@ function RootComponent() {
       <header className="sticky top-0 z-10 border-b border-border bg-background/90 backdrop-blur">
         <nav className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-5 gap-y-1 px-4 py-3">
           <Link to="/" className="mr-auto font-display text-2xl font-bold uppercase tracking-wide">Loteca<span className="text-primary">Inteligente</span></Link>
-          {([["/", "Ao vivo"], ["/volante", "Volante"], ["/brasileirao", "Brasileirão"], ["/historico", "Histórico"], ["/metodologia", "Como funciona"]] as const).map(([to, l]) => (
+          {([["/", "Ao vivo"], ["/volante", "Volante"], ["/brasileirao", "Brasileirão"], ["/lotofacil", "Lotofácil"], ["/historico", "Histórico"], ["/metodologia", "Como funciona"]] as const).map(([to, l]) => (
             <Link key={to} to={to} activeOptions={{ exact: true }} className="text-sm text-muted-foreground hover:text-foreground" activeProps={{ className: "text-sm font-semibold text-primary" }}>{l}</Link>
           ))}
         </nav>
@@ -135,6 +135,7 @@ function RootComponent() {
       <main><Outlet /></main>
       <footer className="mt-12 border-t border-border px-4 py-6 text-center text-xs text-muted-foreground">
         <p>Loteca Inteligente · dados públicos e gratuitos · sem vínculo com a Caixa</p>
+        <p className="mt-2">Este é um site informativo, independente. Não garantimos prêmios. As apostas são de responsabilidade do usuário.</p>
         <p className="mt-2">Autor do projeto: <span className="font-semibold text-foreground">Glaucio Veroneze</span></p>
       </footer>
       <Toaster />

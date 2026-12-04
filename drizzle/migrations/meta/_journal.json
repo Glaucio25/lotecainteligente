@@ -15,6 +15,13 @@
       "when": 1796391013980,
       "tag": "0001_restrict_sync_state",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796391080801,
+      "tag": "0002_create_lotofacil_draws",
+      "breakpoints": true
     }
   ]
 }

@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as BrasileiraoRouteImport } from './routes/brasileirao'
 import { Route as HistoricoRouteImport } from './routes/historico'
+import { Route as LotofacilRouteImport } from './routes/lotofacil'
 import { Route as MetodologiaRouteImport } from './routes/metodologia'
 import { Route as VolanteRouteImport } from './routes/volante'
 import { Route as ApiPublicJobsLotecaRefreshRouteImport } from './routes/api/public/jobs/loteca-refresh'
@@ -29,6 +30,11 @@ const BrasileiraoRoute = BrasileiraoRouteImport.update({
 const HistoricoRoute = HistoricoRouteImport.update({
   id: '/historico',
   path: '/historico',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LotofacilRoute = LotofacilRouteImport.update({
+  id: '/lotofacil',
+  path: '/lotofacil',
   getParentRoute: () => rootRouteImport,
 } as any)
 const MetodologiaRoute = MetodologiaRouteImport.update({
@@ -52,6 +58,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/brasileirao': typeof BrasileiraoRoute
   '/historico': typeof HistoricoRoute
+  '/lotofacil': typeof LotofacilRoute
   '/metodologia': typeof MetodologiaRoute
   '/volante': typeof VolanteRoute
   '/api/public/jobs/loteca-refresh': typeof ApiPublicJobsLotecaRefreshRoute
@@ -60,6 +67,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/brasileirao': typeof BrasileiraoRoute
   '/historico': typeof HistoricoRoute
+  '/lotofacil': typeof LotofacilRoute
   '/metodologia': typeof MetodologiaRoute
   '/volante': typeof VolanteRoute
   '/api/public/jobs/loteca-refresh': typeof ApiPublicJobsLotecaRefreshRoute
@@ -69,6 +77,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/brasileirao': typeof BrasileiraoRoute
   '/historico': typeof HistoricoRoute
+  '/lotofacil': typeof LotofacilRoute
   '/metodologia': typeof MetodologiaRoute
   '/volante': typeof VolanteRoute
   '/api/public/jobs/loteca-refresh': typeof ApiPublicJobsLotecaRefreshRoute
@@ -79,6 +88,7 @@ export interface FileRouteTypes {
     | '/'
     | '/brasileirao'
     | '/historico'
+    | '/lotofacil'
     | '/metodologia'
     | '/volante'
     | '/api/public/jobs/loteca-refresh'
@@ -87,6 +97,7 @@ export interface FileRouteTypes {
     | '/'
     | '/brasileirao'
     | '/historico'
+    | '/lotofacil'
     | '/metodologia'
     | '/volante'
     | '/api/public/jobs/loteca-refresh'
@@ -95,6 +106,7 @@ export interface FileRouteTypes {
     | '/'
     | '/brasileirao'
     | '/historico'
+    | '/lotofacil'
     | '/metodologia'
     | '/volante'
     | '/api/public/jobs/loteca-refresh'
@@ -104,6 +116,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   BrasileiraoRoute: typeof BrasileiraoRoute
   HistoricoRoute: typeof HistoricoRoute
+  LotofacilRoute: typeof LotofacilRoute
   MetodologiaRoute: typeof MetodologiaRoute
   VolanteRoute: typeof VolanteRoute
   ApiPublicJobsLotecaRefreshRoute: typeof ApiPublicJobsLotecaRefreshRoute
@@ -130,6 +143,13 @@ declare module '@tanstack/react-router' {
       path: '/historico'
       fullPath: '/historico'
       preLoaderRoute: typeof HistoricoRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/lotofacil': {
+      id: '/lotofacil'
+      path: '/lotofacil'
+      fullPath: '/lotofacil'
+      preLoaderRoute: typeof LotofacilRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/metodologia': {
@@ -160,6 +180,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   BrasileiraoRoute: BrasileiraoRoute,
   HistoricoRoute: HistoricoRoute,
+  LotofacilRoute: LotofacilRoute,
   MetodologiaRoute: MetodologiaRoute,
   VolanteRoute: VolanteRoute,
   ApiPublicJobsLotecaRefreshRoute: ApiPublicJobsLotecaRefreshRoute,
