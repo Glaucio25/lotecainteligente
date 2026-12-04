@@ -37,7 +37,7 @@ export function generateBets(qty: number, rnd: () => number = Math.random) {
   const q = Math.max(1, Math.min(100, Math.floor(qty) || 1));
   return Array.from({ length: q }, () => {
     const pool = [...ALL];
-    for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+    for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); const t = pool[i]!; pool[i] = pool[j]!; pool[j] = t; }
     return pool.slice(0, 15).sort((a, b) => a - b);
   });
 }
